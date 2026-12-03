@@ -26,7 +26,13 @@ function refreshQualityOptions(){
 speedOptions.forEach(v=>$('#speed').add(new Option(`${v}x`,v)));
 $('#display-name').value=localStorage.syncstudy_name||'';
 $('#join-toggle').onclick=()=>$('#join-row').classList.toggle('hidden');
-$('#create-room').onclick=()=>enter(code(),true);
+$('#create-room').onclick=()=>{
+  const custom=$('#custom-room-code').value.trim().toUpperCase();
+  enter(custom||code(),true);
+};
+$('#custom-room-code').addEventListener('keydown',e=>{
+  if(e.key==='Enter')$('#create-room').click();
+});
 $('#join-room').onclick=()=>enter($('#room-code').value.trim().toUpperCase(),false);
 $('#display-name').addEventListener('keydown',e=>{if(e.key==='Enter')$(pathRoom?'#join-room':'#create-room').click()});
 const pathRoom=new URLSearchParams(location.search).get('room')||location.pathname.match(/\/room\/([\w-]+)/)?.[1];if(pathRoom){$('#room-code').value=pathRoom.toUpperCase();$('#join-row').classList.remove('hidden')}
@@ -66,7 +72,20 @@ function startPeerHost(){
   setConnection(false,'Opening room');app.isHost=true;app.peer=new Peer(roomPeerId(),peerOptions());
   app.peer.on('open',()=>setConnection(true,'Live P2P'));
   app.peer.on('connection',acceptPeerConnection);
-  app.peer.on('error',e=>{if(e.type==='unavailable-id'){app.peer.destroy();startPeerClient()}else{setConnection(false,'P2P error');toast('Could not open the realtime room')}});
+  app.peer.on('error',e=>{
+    if(e.type!=='unavailable-id'){
+      setConnection(false,'P2P error');
+      toast('Could not open the realtime room');
+      return;
+    }
+    app.peer.destroy();
+    app.roomId=null;
+    $('#room').classList.add('hidden');
+    $('#landing').classList.remove('hidden');
+    history.replaceState({},'',basePath+'/');
+    $('#custom-room-code').focus();
+    toast('That room code is in use. Choose a different one.');
+  });
 }
 function startPeerClient(){
   setConnection(false,'Joining room');app.isHost=false;app.joinAttempts=0;app.peer=new Peer(undefined,peerOptions());
