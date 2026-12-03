@@ -28,11 +28,11 @@ $('#display-name').value=localStorage.syncstudy_name||'';
 $('#join-toggle').onclick=()=>$('#join-row').classList.toggle('hidden');
 $('#create-room').onclick=()=>enter(code(),true);
 $('#join-room').onclick=()=>enter($('#room-code').value.trim().toUpperCase(),false);
-$('#display-name').addEventListener('keydown',e=>{if(e.key==='Enter')$('#create-room').click()});
+$('#display-name').addEventListener('keydown',e=>{if(e.key==='Enter')$(pathRoom?'#join-room':'#create-room').click()});
 const pathRoom=new URLSearchParams(location.search).get('room')||location.pathname.match(/\/room\/([\w-]+)/)?.[1];if(pathRoom){$('#room-code').value=pathRoom.toUpperCase();$('#join-row').classList.remove('hidden')}
 
 async function enter(roomId,isCreator=false){
-  const name=$('#display-name').value.trim();if(!name)return toast('Add your display name first');if(!roomId)return toast('Enter a room code');
+  const name=$('#display-name').value.trim();if(!name)return toast('Add your display name first');if(!/^[A-Z0-9-]{4,12}$/.test(roomId))return toast('Enter a valid room code');
   app.name=name.slice(0,32);app.roomId=roomId;localStorage.syncstudy_name=app.name;history.pushState({},'',basePath?`${basePath}/?room=${roomId}`:`/room/${roomId}`);
   $('#landing').classList.add('hidden');$('#room').classList.remove('hidden');$('#room-id').textContent=roomId;
   if(cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase){
@@ -74,18 +74,28 @@ function startPeerClient(){
   app.peer.on('error',e=>{if(e.type==='peer-unavailable'&&app.joinAttempts<6)setConnection(false,'Retrying connection');else if(e.type==='peer-unavailable'){setConnection(false,'Room unavailable');toast('Room owner is offline or the room code is incorrect')}else setConnection(false,'P2P error')});
 }
 function connectToHost(){
-  if(app.hostConnection?.open)return;app.joinAttempts++;const conn=app.peer.connect(roomPeerId(),{reliable:true});app.hostConnection=conn;wirePeerConnection(conn,false);
-  setTimeout(()=>{if(!conn.open&&app.joinAttempts<6)connectToHost()},1800);
+  if(app.hostConnection?.open || app.peer.destroyed || app.peer.disconnected)return;
+  app.hostConnection?.close();
+  app.joinAttempts++;const conn=app.peer.connect(roomPeerId(),{reliable:true});app.hostConnection=conn;wirePeerConnection(conn,false);
+  setTimeout(()=>{
+    if(conn!==app.hostConnection || conn.open)return;
+    if(app.joinAttempts<6)connectToHost();else setConnection(false,'Room unavailable');
+  },8000);
 }
 function acceptPeerConnection(conn){app.connections.set(conn.peer,conn);wirePeerConnection(conn,true)}
 function wirePeerConnection(conn,hostSide){
-  conn.on('open',()=>{if(!hostSide){setConnection(true,'Live P2P');conn.send({type:'hello',person:{name:app.name,user_id:uid}})}else{conn.send({type:'state',data:app.state});conn.send({type:'presence',people:[...app.people.values()]})}});
+  conn.on('open',()=>{if(!hostSide){if(conn!==app.hostConnection)return conn.close();app.joinAttempts=0;setConnection(true,'Live P2P');conn.send({type:'hello',person:{name:app.name,user_id:uid}})}else{conn.send({type:'state',data:app.state});conn.send({type:'presence',people:[...app.people.values()]})}});
   conn.on('data',m=>handlePeerMessage(m,conn,hostSide));
-  conn.on('close',()=>{if(hostSide){app.connections.delete(conn.peer);if(conn.personId)app.people.delete(conn.personId);broadcastPeer({type:'presence',people:[...app.people.values()]});renderDemoPeople()}else setConnection(false,'Owner disconnected')});
+  conn.on('close',()=>{if(hostSide){app.connections.delete(conn.peer);if(conn.personId)app.people.delete(conn.personId);broadcastPeer({type:'presence',people:[...app.people.values()]});renderDemoPeople()}else if(conn===app.hostConnection){setConnection(false,'Reconnecting');setTimeout(()=>{if(conn===app.hostConnection&&app.joinAttempts<6)connectToHost()},2000)}});
 }
 function broadcastPeer(message,except=null){if(!app.isHost)return;app.connections.forEach(c=>{if(c!==except&&c.open)c.send(message)})}
 function handlePeerMessage(m,conn,hostSide){
   if(!m||!m.type)return;
+  if(hostSide&&m.type==='hello'&&(typeof m.person?.name!=='string'||!m.person.name.trim()||typeof m.person.user_id!=='string'))return;
+  if(hostSide&&!conn.personId&&m.type!=='hello')return;
+  if(hostSide&&m.type==='presence')return;
+  if(m.type==='chat'&&(typeof m.data?.sender_name!=='string'||typeof m.data.message!=='string'||m.data.message.length>400||!/^[a-f0-9-]{36}$/i.test(m.data.id)))return;
+  if(m.type==='state'&&(m.data?.id!==app.roomId||typeof m.data.notes!=='string'||!Number.isFinite(m.data.current_time)||!speedOptions.includes(m.data.playback_speed)||!(m.data.video_id===null||/^[\w-]{11}$/.test(m.data.video_id))))return;
   if(hostSide&&m.type==='hello'){conn.personId=m.person.user_id;app.people.set(m.person.user_id,m.person);const p={type:'presence',people:[...app.people.values()]};broadcastPeer(p);renderDemoPeople();conn.send({type:'state',data:app.state});return}
   if(hostSide&&m.type==='state'){app.state=m.data;localStorage.setItem(`syncstudy_state:${app.roomId}`,JSON.stringify(m.data));applyState(m.data,true);broadcastPeer(m,conn);return}
   if(hostSide&&m.type==='chat'){renderMessage(m.data);broadcastPeer(m,conn);return}
@@ -96,11 +106,11 @@ function renderDemoPeople(){renderPeople([...app.people.values()])}
 function setConnection(ok,label){$('#connection').className=`status ${ok?'connected':'offline'}`;$('#connection').innerHTML=`<i></i> ${label||(ok?'Live sync':'Offline')}`}
 
 function renderPresence(){const all=Object.values(app.channel.presenceState()).flat();renderPeople(all)}
-function renderPeople(people){$('#participant-count').textContent=people.length;$('#participants-list').innerHTML=people.map(p=>`<div class="participant"><span class="avatar" style="background:${color(p.name)}33;color:${color(p.name)}">${p.name[0].toUpperCase()}</span><div><div class="participant-name">${escapeHtml(p.name)}${p.user_id===uid?' (you)':''}</div><div class="participant-state">Studying now</div></div><i class="online"></i></div>`).join('')}
+function renderPeople(people){$('#participant-count').textContent=people.length;$('#participants-list').innerHTML=people.map(p=>`<div class="participant"><span class="avatar" style="background:${color(p.name)}33;color:${color(p.name)}">${escapeHtml(p.name[0].toUpperCase())}</span><div><div class="participant-name">${escapeHtml(p.name)}${p.user_id===uid?' (you)':''}</div><div class="participant-state">Studying now</div></div><i class="online"></i></div>`).join('')}
 function escapeHtml(v){const d=document.createElement('div');d.textContent=v;return d.innerHTML}
 
 async function updateState(patch,action){
-  const next={...(app.state||baseState()),...patch,last_action:action,last_actor_id:uid,last_updated_at:new Date().toISOString(),event_id:crypto.randomUUID()};
+  const next={...(app.state||baseState()),current_time:currentProjected(app.state),...patch,last_action:action,last_actor_id:uid,last_updated_at:new Date().toISOString(),event_id:crypto.randomUUID()};
   app.state=next;app.lastEvent=next.event_id;
   if(app.demo){localStorage.setItem(`syncstudy_state:${app.roomId}`,JSON.stringify(next));if(app.isHost)broadcastPeer({type:'state',data:next});else if(app.hostConnection?.open)app.hostConnection.send({type:'state',data:next});applyState(next,false);return}
   const {data,error}=await app.sb.rpc('update_room_state',{p_room_id:app.roomId,p_event_id:next.event_id,p_actor_id:uid,p_video_id:next.video_id,p_current_time:next.current_time,p_playback_speed:next.playback_speed,p_is_playing:next.is_playing,p_last_action:action,p_notes:next.notes,p_timer_end_at:next.timer_end_at,p_timer_duration:next.timer_duration});
@@ -110,8 +120,13 @@ function receiveState(s){if(!s||s.event_id===app.lastEvent)return;if(app.state&&
 function applyState(s,remote){
   if(!s)return;app.applying=true;$('#speed').value=s.playback_speed;$('#notes').value=s.notes||'';renderTimer();
   if(app.ready&&s.video_id){
-    $('#player-empty').classList.add('hidden');const loaded=app.player.getVideoData?.()?.video_id;
-    if(loaded!==s.video_id)app.player.loadVideoById({videoId:s.video_id,startSeconds:currentProjected(s)});
+    $('#player-empty').classList.add('hidden');
+    if(app.loadedVideo!==s.video_id){
+      app.loadedVideo=s.video_id;
+      app.qualityInitialized=false;
+      const video={videoId:s.video_id,startSeconds:currentProjected(s)};
+      if(s.is_playing)app.player.loadVideoById(video);else app.player.cueVideoById(video);
+    }
     app.player.setPlaybackRate(s.playback_speed);const drift=Math.abs(app.player.getCurrentTime()-currentProjected(s));if(remote&&drift>1.5)app.player.seekTo(currentProjected(s),true);
     if(s.is_playing&&app.player.getPlayerState()!==1)app.player.playVideo();if(!s.is_playing&&app.player.getPlayerState()===1)app.player.pauseVideo();
     const title=app.player.getVideoData?.()?.title;if(title)$('#video-title').textContent=title;
@@ -148,7 +163,15 @@ function renderBookmarks(items){$('#bookmarks').className=items.length?'':'empty
 $('#timer-toggle').onclick=()=>{const running=app.state?.timer_end_at&&new Date(app.state.timer_end_at)>new Date();updateState({timer_end_at:running?null:new Date(Date.now()+(app.state?.timer_duration||1500)*1000).toISOString()},running?'timer_pause':'timer_start')};
 $('#timer-reset').onclick=()=>updateState({timer_end_at:null,timer_duration:1500},'timer_reset');setInterval(renderTimer,1000);
 function renderTimer(){const s=app.state;if(!s)return;const left=s.timer_end_at?Math.max(0,Math.ceil((new Date(s.timer_end_at)-Date.now())/1000)):s.timer_duration||1500;$('#timer-display').textContent=fmt(left);$('#timer-toggle').textContent=s.timer_end_at&&left>0?'Pause':'Start focus'}
-function copyLink(){navigator.clipboard.writeText(location.href);toast('Invitation link copied')}
-$('#copy-link').onclick=copyLink;$('#copy-invite').onclick=copyLink;$('#leave-room').onclick=()=>{app.channel?.unsubscribe();app.peer?.destroy();location.href=basePath||'/'};
+async function copyLink(){
+  try{await navigator.clipboard.writeText(location.href);toast('Invitation link copied')}
+  catch{window.prompt('Copy this invitation link',location.href)}
+}
+$('#copy-link').onclick=copyLink;$('#copy-invite').onclick=copyLink;$('#leave-room').onclick=()=>{app.channel?.unsubscribe();app.peer?.destroy();location.href=`${basePath}/`};
 window.addEventListener('popstate',()=>location.reload());
+window.addEventListener('online',()=>{
+  if(!app.demo || app.isHost || !app.peer || app.hostConnection?.open)return;
+  app.joinAttempts=0;
+  if(app.peer.disconnected)app.peer.reconnect();else connectToHost();
+});
 
