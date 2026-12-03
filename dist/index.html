@@ -23,10 +23,10 @@
         <label for="display-name">What should we call you?</label>
         <input id="display-name" maxlength="32" placeholder="Your display name" autocomplete="nickname" />
         <label for="custom-room-code">Your room code (optional)</label>
-        <input id="custom-room-code" maxlength="12" placeholder="e.g. PHYSICS-7" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="custom-room-help" />
-        <p id="custom-room-help" style="margin:0 0 12px;color:#a8afc2;font-size:.875rem">Use 4–12 letters, numbers, or hyphens. Leave blank for a random code.</p>
+        <input id="custom-room-code" maxlength="16" placeholder="e.g. PHYSICS-7" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="custom-room-help" />
+        <p id="custom-room-help" style="margin:0 0 12px;color:#a8afc2;font-size:.875rem">Use 4–16 letters, numbers, or hyphens. Leave blank for a random code.</p>
         <div class="hero-actions"><button id="create-room" class="primary">Create a study room</button><button id="join-toggle" class="secondary">Join with code</button></div>
-        <div id="join-row" class="join-row hidden"><input id="room-code" maxlength="12" placeholder="Room code" /><button id="join-room" class="primary">Join room</button></div>
+        <div id="join-row" class="join-row hidden"><input id="room-code" maxlength="16" placeholder="Room code" /><button id="join-room" class="primary">Join room</button></div>
         <p class="micro">No sign-up. Rooms expire after inactivity.</p>
       </div>
       <div class="feature-strip"><span>⚡ Instant sync</span><span>◉ Up to 10 learners</span><span>✦ Shared notes & focus tools</span></div>
@@ -72,7 +72,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script src="./app.js?v=custom-room-code"></script>
+  <script src="./app.js?v=presence-16"></script>
 </body>
 </html>
 

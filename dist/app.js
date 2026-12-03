@@ -38,7 +38,7 @@ $('#display-name').addEventListener('keydown',e=>{if(e.key==='Enter')$(pathRoom?
 const pathRoom=new URLSearchParams(location.search).get('room')||location.pathname.match(/\/room\/([\w-]+)/)?.[1];if(pathRoom){$('#room-code').value=pathRoom.toUpperCase();$('#join-row').classList.remove('hidden')}
 
 async function enter(roomId,isCreator=false){
-  const name=$('#display-name').value.trim();if(!name)return toast('Add your display name first');if(!/^[A-Z0-9-]{4,12}$/.test(roomId))return toast('Enter a valid room code');
+  const name=$('#display-name').value.trim();if(!name)return toast('Add your display name first');if(!/^[A-Z0-9-]{4,16}$/.test(roomId))return toast('Enter a valid room code');
   app.name=name.slice(0,32);app.roomId=roomId;localStorage.syncstudy_name=app.name;history.pushState({},'',basePath?`${basePath}/?room=${roomId}`:`/room/${roomId}`);
   $('#landing').classList.add('hidden');$('#room').classList.remove('hidden');$('#room-id').textContent=roomId;
   if(cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase){
@@ -101,21 +101,62 @@ function connectToHost(){
     if(app.joinAttempts<6)connectToHost();else setConnection(false,'Room unavailable');
   },8000);
 }
-function acceptPeerConnection(conn){app.connections.set(conn.peer,conn);wirePeerConnection(conn,true)}
+function publishPresence(){
+  broadcastPeer({type:'presence',people:[...app.people.values()]});
+  renderDemoPeople();
+}
+function removeGuest(conn){
+  if(app.connections.get(conn.peer)!==conn)return;
+  app.connections.delete(conn.peer);
+  if(conn.personId && ![...app.connections.values()].some(other=>other.personId===conn.personId))app.people.delete(conn.personId);
+  publishPresence();
+}
+function acceptPeerConnection(conn){
+  const previous=app.connections.get(conn.peer);
+  if(previous){removeGuest(previous);previous.close()}
+  conn.lastSeen=Date.now();
+  app.connections.set(conn.peer,conn);
+  wirePeerConnection(conn,true);
+}
+setInterval(()=>{
+  if(!app.isHost || !app.connections)return;
+  for(const conn of app.connections.values()){
+    if(Date.now()-conn.lastSeen>45000){removeGuest(conn);conn.close()}
+    else if(conn.open)conn.send({type:'ping'});
+  }
+},10000);
 function wirePeerConnection(conn,hostSide){
   conn.on('open',()=>{if(!hostSide){if(conn!==app.hostConnection)return conn.close();app.joinAttempts=0;setConnection(true,'Live P2P');conn.send({type:'hello',person:{name:app.name,user_id:uid}})}else{conn.send({type:'state',data:app.state});conn.send({type:'presence',people:[...app.people.values()]})}});
   conn.on('data',m=>handlePeerMessage(m,conn,hostSide));
-  conn.on('close',()=>{if(hostSide){app.connections.delete(conn.peer);if(conn.personId)app.people.delete(conn.personId);broadcastPeer({type:'presence',people:[...app.people.values()]});renderDemoPeople()}else if(conn===app.hostConnection){setConnection(false,'Reconnecting');setTimeout(()=>{if(conn===app.hostConnection&&app.joinAttempts<6)connectToHost()},2000)}});
+  conn.on('close',()=>{if(hostSide){removeGuest(conn)}else if(conn===app.hostConnection){app.people=new Map([[uid,{name:app.name,user_id:uid}]]);renderDemoPeople();setConnection(false,'Reconnecting');setTimeout(()=>{if(conn===app.hostConnection&&app.joinAttempts<6)connectToHost()},2000)}});
 }
 function broadcastPeer(message,except=null){if(!app.isHost)return;app.connections.forEach(c=>{if(c!==except&&c.open)c.send(message)})}
 function handlePeerMessage(m,conn,hostSide){
   if(!m||!m.type)return;
+  if(hostSide){
+    if(app.connections.get(conn.peer)!==conn)return;
+    conn.lastSeen=Date.now();
+    if(m.type==='pong')return;
+  }else{
+    if(conn!==app.hostConnection)return;
+    if(m.type==='ping'){conn.send({type:'pong'});return}
+  }
   if(hostSide&&m.type==='hello'&&(typeof m.person?.name!=='string'||!m.person.name.trim()||typeof m.person.user_id!=='string'))return;
   if(hostSide&&!conn.personId&&m.type!=='hello')return;
   if(hostSide&&m.type==='presence')return;
   if(m.type==='chat'&&(typeof m.data?.sender_name!=='string'||typeof m.data.message!=='string'||m.data.message.length>400||!/^[a-f0-9-]{36}$/i.test(m.data.id)))return;
   if(m.type==='state'&&(m.data?.id!==app.roomId||typeof m.data.notes!=='string'||!Number.isFinite(m.data.current_time)||!speedOptions.includes(m.data.playback_speed)||!(m.data.video_id===null||/^[\w-]{11}$/.test(m.data.video_id))))return;
-  if(hostSide&&m.type==='hello'){conn.personId=m.person.user_id;app.people.set(m.person.user_id,m.person);const p={type:'presence',people:[...app.people.values()]};broadcastPeer(p);renderDemoPeople();conn.send({type:'state',data:app.state});return}
+  if(hostSide&&m.type==='hello'){
+    if(conn.personId || m.person.user_id===uid)return;
+    conn.personId=m.person.user_id;
+    app.people.set(conn.personId,m.person);
+    for(const other of app.connections.values()){
+      if(other!==conn && other.personId===conn.personId){removeGuest(other);other.close()}
+    }
+    publishPresence();
+    conn.send({type:'state',data:app.state});
+    return;
+  }
   if(hostSide&&m.type==='state'){app.state=m.data;localStorage.setItem(`syncstudy_state:${app.roomId}`,JSON.stringify(m.data));applyState(m.data,true);broadcastPeer(m,conn);return}
   if(hostSide&&m.type==='chat'){renderMessage(m.data);broadcastPeer(m,conn);return}
   if(m.type==='state')receiveState(m.data);if(m.type==='chat')renderMessage(m.data);if(m.type==='presence'){app.people=new Map(m.people.map(p=>[p.user_id,p]));renderDemoPeople()}
