@@ -109,12 +109,6 @@ async function updateState(patch,action){
 function receiveState(s){if(!s||s.event_id===app.lastEvent)return;if(app.state&&new Date(s.last_updated_at)<new Date(app.state.last_updated_at))return;app.state=s;applyState(s,true)}
 function applyState(s,remote){
   if(!s)return;app.applying=true;$('#speed').value=s.playback_speed;$('#notes').value=s.notes||'';renderTimer();
-  if(s.video_id?.startsWith('file:')){
-    applyUploadedVideo(s);
-    app.applying=false;
-    return;
-  }
-  if(app.filePlayer) leaveUploadedVideo();
   if(app.ready&&s.video_id){
     $('#player-empty').classList.add('hidden');const loaded=app.player.getVideoData?.()?.video_id;
     if(loaded!==s.video_id)app.player.loadVideoById({videoId:s.video_id,startSeconds:currentProjected(s)});
@@ -125,7 +119,7 @@ function applyState(s,remote){
   $('#play').textContent=s.is_playing?'❚❚':'▶';$('#sync-health').textContent=remote?'◎ Synced':'◎ Updated';setTimeout(()=>app.applying=false,350);
 }
 
-window.onYouTubeIframeAPIReady=()=>{app.youtubePlayer=new YT.Player('player',{height:'100%',width:'100%',playerVars:{controls:0,rel:0,modestbranding:1,playsinline:1,origin:location.origin},events:{onReady:e=>{if(!app.filePlayer)app.player=e.target;app.ready=true;e.target.setVolume(+$('#volume').value);if(app.state)applyState(app.state,true);setInterval(tick,500);setInterval(driftCheck,5000)},onStateChange:onPlayerState,onPlaybackRateChange:e=>{if(!app.filePlayer)onRateChange(e)},onPlaybackQualityChange:()=>{},onError:onPlayerError}})};
+window.onYouTubeIframeAPIReady=()=>{app.player=new YT.Player('player',{height:'100%',width:'100%',playerVars:{controls:0,rel:0,modestbranding:1,playsinline:1,origin:location.origin},events:{onReady:e=>{app.ready=true;e.target.setVolume(+$('#volume').value);if(app.state)applyState(app.state,true);setInterval(tick,500);setInterval(driftCheck,5000)},onStateChange:onPlayerState,onPlaybackRateChange:onRateChange,onPlaybackQualityChange:()=>{},onError:onPlayerError}})};
 function onPlayerState(e){if(e.data===YT.PlayerState.CUED||e.data===YT.PlayerState.PLAYING)refreshQualityOptions();if(app.applying||Date.now()<app.suppressUntil)return;if(e.data===YT.PlayerState.PLAYING)updateState({current_time:app.player.getCurrentTime(),is_playing:true},'play');if(e.data===YT.PlayerState.PAUSED)updateState({current_time:app.player.getCurrentTime(),is_playing:false},'pause')}
 function onRateChange(e){if(app.applying)return;updateState({current_time:app.player.getCurrentTime(),playback_speed:e.data},'speed')}
 function onPlayerError(e){const msg={2:'Invalid video URL',5:'This video cannot be played in HTML5',100:'Video unavailable',101:'The owner disabled embedding',150:'The owner disabled embedding'}[e.data]||'This video cannot be played';toast(msg);$('#video-title').textContent=msg}
@@ -157,101 +151,4 @@ function renderTimer(){const s=app.state;if(!s)return;const left=s.timer_end_at?
 function copyLink(){navigator.clipboard.writeText(location.href);toast('Invitation link copied')}
 $('#copy-link').onclick=copyLink;$('#copy-invite').onclick=copyLink;$('#leave-room').onclick=()=>{app.channel?.unsubscribe();app.peer?.destroy();location.href=basePath||'/'};
 window.addEventListener('popstate',()=>location.reload());
-const fileVideo=document.createElement('video');
-fileVideo.playsInline=true;
-fileVideo.preload='metadata';
-fileVideo.style.cssText='width:100%;height:100%;object-fit:contain';
-fileVideo.hidden=true;
-$('.video-frame').prepend(fileVideo);
-const fileAdapter={
-  getCurrentTime:()=>fileVideo.currentTime,
-  getDuration:()=>Number.isFinite(fileVideo.duration)?fileVideo.duration:0,
-  seekTo:t=>{if(fileVideo.readyState)fileVideo.currentTime=Math.min(t,fileAdapter.getDuration()||t)},
-  getPlayerState:()=>fileVideo.paused?2:1,
-  playVideo:()=>{fileVideo.play().catch(()=>toast('Tap Play to start the shared video'))},
-  pauseVideo:()=>fileVideo.pause(),
-  setVolume:v=>{fileVideo.volume=v/100},
-  getAvailablePlaybackRates:()=>speedOptions,
-  setPlaybackRate:r=>{fileVideo.playbackRate=r}
-};
-function applyUploadedVideo(state){
-  const path=state.video_id.slice(5);
-  if(!app.sb || !/^[a-f0-9-]{36}\.(mp4|webm)$/.test(path))return;
-  if(!app.filePlayer && app.player)app.youtubePlayer=app.player;
-  app.filePlayer=true;
-  app.player=fileAdapter;
-  app.ready=true;
-  app.youtubePlayer?.pauseVideo();
-  if($('#player'))$('#player').hidden=true;
-  fileVideo.hidden=false;
-  $('#player-empty').classList.add('hidden');
-  $('#quality').disabled=true;
-  $('#video-title').textContent='Shared video file';
-  if(fileVideo.dataset.path!==path){
-    fileVideo.dataset.path=path;
-    fileVideo.src=app.sb.storage.from('study-videos').getPublicUrl(path).data.publicUrl;
-  }
-  fileAdapter.setVolume(+$('#volume').value);
-  fileAdapter.setPlaybackRate(state.playback_speed);
-  const time=currentProjected(state);
-  if(Math.abs(fileVideo.currentTime-time)>1)fileAdapter.seekTo(time);
-  if(state.is_playing && fileVideo.paused)fileAdapter.playVideo();
-  if(!state.is_playing)fileVideo.pause();
-  $('#play').textContent=state.is_playing?'❚❚':'▶';
-}
-function leaveUploadedVideo(){
-  fileVideo.pause();
-  fileVideo.removeAttribute('src');
-  fileVideo.load();
-  delete fileVideo.dataset.path;
-  fileVideo.hidden=true;
-  if($('#player'))$('#player').hidden=false;
-  $('#quality').disabled=false;
-  app.filePlayer=false;
-  app.player=app.youtubePlayer;
-  app.ready=Boolean(app.player?.getCurrentTime);
-}
-fileVideo.onloadedmetadata=()=>{if(app.filePlayer)applyUploadedVideo(app.state)};
-fileVideo.ontimeupdate=()=>{if(app.filePlayer)tick()};
-fileVideo.onerror=()=>{if(app.filePlayer)toast('Could not stream this file. Check storage setup or try an H.264 MP4.')};
-const originalPlay=$('#play').onclick;
-$('#play').onclick=()=>{
-  if(!app.filePlayer)return originalPlay();
-  const playing=fileVideo.paused;
-  if(playing)fileAdapter.playVideo();else fileVideo.pause();
-  updateState({current_time:fileVideo.currentTime,is_playing:playing},playing?'play':'pause');
-};
-const upload=document.createElement('input');
-upload.type='file';
-upload.accept='.mp4,.webm';
-upload.hidden=true;
-upload.setAttribute('aria-label','Select a video file');
-const uploadButton=document.createElement('button');
-uploadButton.className='secondary';
-uploadButton.textContent='Upload video';
-$('.load-bar').append(uploadButton,upload);
-uploadButton.onclick=()=>upload.click();
-upload.onchange=async()=>{
-  const file=upload.files[0];
-  upload.value='';
-  if(!file)return;
-  if(!app.sb || !app.channel)return toast('Connect to a Supabase room before uploading');
-  const ext=file.name.split('.').pop().toLowerCase();
-  if(!['mp4','webm'].includes(ext)||!file.size||file.size>50*1024*1024)return toast('Choose an MP4 or WebM up to 50 MB');
-  if(!confirm('Upload this video? Anyone with the video URL can stream it. Only share files you have permission to share.'))return;
-  uploadButton.disabled=true;
-  uploadButton.textContent='Uploading…';
-  try{
-    const {data}=await app.sb.auth.getSession();
-    if(!data.session){
-      const {error}=await app.sb.auth.signInAnonymously();
-      if(error)throw error;
-    }
-    const path=crypto.randomUUID()+'.'+ext;
-    const {error}=await app.sb.storage.from('study-videos').upload(path,file,{contentType:ext==='mp4'?'video/mp4':'video/webm'});
-    if(error)throw error;
-    await updateState({video_id:'file:'+path,current_time:0,is_playing:false,playback_speed:1},'video_change');
-  }catch(error){toast(error.message||'Upload failed')}
-  finally{uploadButton.disabled=false;uploadButton.textContent='Upload video'}
-};
 
