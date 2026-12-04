@@ -261,7 +261,7 @@ $('#chat-form').onsubmit=e=>{e.preventDefault();const i=$('#chat-input'),v=i.val
 
 /* ---- Intensity: hardcoded away-reply bot, active only when the room host's display name is exactly "ANSHU" ---- */
 const INTENSITY_NAME='Intensity';
-const INTENSITY_FIRST_WAIT_MS=4*60*1000; // 4 minutes of silence from the host
+const INTENSITY_FIRST_WAIT_MS=2*60*1000; // 2 minutes of silence from the host
 const INTENSITY_REPEAT_WAIT_MS=60*1000; // if someone keeps messaging, nudge again after this long
 const INTENSITY_REPLIES=[
   'Boss is a bit busy right now — I\'ll let him know you messaged.',
@@ -273,7 +273,17 @@ const INTENSITY_REPLIES=[
   'Boss hasn\'t seen this yet, I\'ll make sure it reaches him.',
   'He\'s working on something right now, I\'ll pass this along.',
   'Thoda busy lag rahe hain abhi, but I\'ll let him know.',
-  'Noted — I\'ll tell boss you\'re looking for him.'
+  'Noted — I\'ll tell boss you\'re looking for him.',
+  'Boss abhi kisi kaam mein busy hain, thodi der mein reply karenge.',
+  'He stepped away from the screen for a bit — I\'ll tell him you pinged.',
+  'थोड़ा वेट कीजिए, बॉस अभी किसी और चीज़ में लगे हैं।',
+  'Boss is tied up at the moment, I\'ll pass your message along.',
+  'वो अभी available नहीं हैं, मैं बता दूंगा उन्हें।',
+  'He\'s caught up with something right now, give him a bit.',
+  'Boss ek kaam mein busy hain, main unhe bata deta hoon.',
+  'He\'s probably deep into something — I\'ll make sure he sees this.',
+  'अभी वो free नहीं हैं, थोड़ी देर बाद try कीजिए।',
+  'Boss hasn\'t checked the chat yet, I\'ll let him know you\'re here.'
 ];
 const INTENSITY_NUDGE_REPLIES=[
   'I\'ve already told him once — he\'ll get to it, just hang tight.',
@@ -282,6 +292,13 @@ const INTENSITY_NUDGE_REPLIES=[
   'I heard you the first time — let me get him, give it a moment.',
   'Already flagged it for boss, please wait a little.',
   'मैंने बता दिया है, बस थोड़ा समय दीजिए।'
+];
+const INTENSITY_HANDOVER_REPLIES=[
+  'Boss, {name} aapse baat karna chahte hain.',
+  'Boss, {name} wants to talk to you.',
+  'बॉस, {name} आपका wait कर रहे हैं।',
+  'Boss, just letting you know — {name} was looking for you.',
+  'बॉस, {name} ने आपको मैसेज किया था।'
 ];
 function pickReply(pool){return pool[Math.floor(Math.random()*pool.length)]}
 function botSendSystemMessage(text){
@@ -300,7 +317,15 @@ function scheduleBotReply(){
 function handleBotWatch(m){
   if(m.sender_id==='intensity-bot')return; // ignore the bot's own messages
   if(app.roomHostName!=='ANSHU')return; // only active when the room host's display name is exactly "ANSHU"
-  if(m.sender_name===app.roomHostName){clearTimeout(app.botTimer);app.botHasReplied=false;return} // host replied — stand down
+  if(m.sender_name===app.roomHostName){
+    clearTimeout(app.botTimer);
+    if(app.botHasReplied&&app.botLastWaitingUser&&app.name===app.roomHostName){
+      botSendSystemMessage(pickReply(INTENSITY_HANDOVER_REPLIES).replace('{name}',app.botLastWaitingUser));
+    }
+    app.botHasReplied=false;app.botLastWaitingUser=null;
+    return; // host replied — stand down
+  }
+  app.botLastWaitingUser=m.sender_name;
   if(app.name===app.roomHostName)scheduleBotReply(); // only the host's own session drives sending, so the bot doesn't post twice
 }
 function renderMessage(m){if(document.querySelector(`[data-message="${m.id}"]`))return;$('.welcome')?.remove();const d=document.createElement('div');d.className='message';d.dataset.message=m.id;d.innerHTML=`<div class="message-meta"><b>${escapeHtml(m.sender_name)}</b>${new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</div><p>${escapeHtml(m.message)}</p>`;$('#messages').append(d);$('#messages').scrollTop=$('#messages').scrollHeight;handleBotWatch(m)}
