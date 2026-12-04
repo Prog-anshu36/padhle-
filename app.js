@@ -10,6 +10,10 @@ function toast(message){const t=$('#toast');t.textContent=message;t.classList.ad
 function code(){return Math.random().toString(36).slice(2,8).toUpperCase()}
 function isFileSource(id){return typeof id==='string'&&id.startsWith('file:')}
 function fileUrl(id){return id.slice(5)}
+function validFileSource(id){
+  if(!isFileSource(id))return false;
+  try{return ['https:','http:'].includes(new URL(fileUrl(id)).protocol)}catch{return false}
+}
 function videoId(value){
   try{
     const u=new URL(value);
@@ -161,14 +165,19 @@ function acceptPeerConnection(conn){
   wirePeerConnection(conn,true);
 }
 setInterval(()=>{
+  if(!app.isHost && app.hostConnection?.open && Date.now()-app.hostConnection.lastSeen>45000){
+    app.hostConnection.close();
+    return;
+  }
   if(!app.isHost || !app.connections)return;
   for(const conn of app.connections.values()){
     if(Date.now()-conn.lastSeen>45000){removeGuest(conn);conn.close()}
-    else if(conn.open)conn.send({type:'ping'});
+    else if(conn.open)conn.send({type:'ping', state:app.state});
   }
 },10000);
 function wirePeerConnection(conn,hostSide){
-  conn.on('open',()=>{if(!hostSide){if(conn!==app.hostConnection)return conn.close();app.joinAttempts=0;setConnection(true,'Live P2P');conn.send({type:'hello',person:{name:app.name,user_id:uid}})}else{conn.send({type:'state',data:app.state});conn.send({type:'presence',people:[...app.people.values()]})}});
+  conn.lastSeen=Date.now();
+  conn.on('open',()=>{if(!hostSide){if(conn!==app.hostConnection)return conn.close();app.joinAttempts=0;$('#sync-health').textContent='Waiting for shared video';setConnection(true,'Live P2P');conn.send({type:'hello',person:{name:app.name,user_id:uid}})}else{conn.send({type:'state',data:app.state});conn.send({type:'presence',people:[...app.people.values()]})}});
   conn.on('data',m=>handlePeerMessage(m,conn,hostSide));
   conn.on('close',()=>{if(hostSide){removeGuest(conn)}else if(conn===app.hostConnection){app.people=new Map([[uid,{name:app.name,user_id:uid}]]);renderDemoPeople();setConnection(false,'Reconnecting');setTimeout(()=>{if(conn===app.hostConnection&&app.joinAttempts<6)connectToHost()},2000)}});
 }
@@ -181,13 +190,20 @@ function handlePeerMessage(m,conn,hostSide){
     if(m.type==='pong')return;
   }else{
     if(conn!==app.hostConnection)return;
-    if(m.type==='ping'){conn.send({type:'pong'});return}
+    conn.lastSeen=Date.now();
+    if(m.type==='host-left'){conn.close();return}
+    if(m.type==='ping'){
+      conn.send({type:'pong'});
+      if(app.state?.video_id && m.state?.event_id===app.state.event_id)return;
+      m={type:'state',data:m.state};
+    }
   }
+  if(hostSide&&m.type==='leave'){removeGuest(conn);conn.close();return}
   if(hostSide&&m.type==='hello'&&(typeof m.person?.name!=='string'||!m.person.name.trim()||typeof m.person.user_id!=='string'))return;
   if(hostSide&&!conn.personId&&m.type!=='hello')return;
   if(hostSide&&m.type==='presence')return;
   if(m.type==='chat'&&(typeof m.data?.sender_name!=='string'||typeof m.data.message!=='string'||m.data.message.length>400||!/^[a-f0-9-]{36}$/i.test(m.data.id)))return;
-  if(m.type==='state'&&(m.data?.id!==app.roomId||typeof m.data.notes!=='string'||!Number.isFinite(m.data.current_time)||!speedOptions.includes(m.data.playback_speed)||!(m.data.video_id===null||/^[\w-]{11}$/.test(m.data.video_id))))return;
+  if(m.type==='state'&&(m.data?.id!==app.roomId||typeof m.data.notes!=='string'||!Number.isFinite(m.data.current_time)||!speedOptions.includes(m.data.playback_speed)||!(m.data.video_id===null||validFileSource(m.data.video_id)||/^[\w-]{11}$/.test(m.data.video_id))))return;
   if(hostSide&&m.type==='hello'){
     if(conn.personId || m.person.user_id===uid)return;
     conn.personId=m.person.user_id;
@@ -221,11 +237,15 @@ async function updateState(patch,action){
 function receiveState(s){if(!s||s.event_id===app.lastEvent)return;if(app.state&&new Date(s.last_updated_at)<new Date(app.state.last_updated_at))return;app.state=s;applyState(s,true)}
 function applyState(s,remote){
   if(!s)return;app.applying=true;$('#speed').value=s.playback_speed;$('#notes').value=s.notes||'';renderTimer();
+  if(!s.video_id || (!isFileSource(s.video_id)&&!app.ready)){
+    $('#sync-health').textContent=s.video_id?'Waiting for YouTube…':'Waiting for shared video';
+    app.applying=false;
+    return;
+  }
   if(s.video_id&&(isFileSource(s.video_id)?app.fileReady:app.ready)){
     $('#player-empty').classList.add('hidden');
     loadVideo(s);
     if(app.mode==='youtube'&&!app.player){app.applying=false;return}
-    pSetRate(s.playback_speed);const drift=Math.abs(pGetCurrentTime()-currentProjected(s));if(remote&&drift>1.5)pSeekTo(currentProjected(s));
       if(!pGetDuration()){
         app.pendingPlayback=true;
         $('#sync-health').textContent='Loading player…';
@@ -242,7 +262,7 @@ function applyState(s,remote){
 }
 
 window.onYouTubeIframeAPIReady=()=>{app.player=new YT.Player('player',{height:'100%',width:'100%',playerVars:{controls:0,rel:0,modestbranding:1,playsinline:1,origin:location.origin},events:{onReady:e=>{app.ready=true;e.target.setVolume(+$('#volume').value);if(app.state)applyState(app.state,true)},onStateChange:onPlayerState,onPlaybackRateChange:onRateChange,onPlaybackQualityChange:()=>{},onAutoplayBlocked:()=>{app.autoplayBlocked=true;$('#sync-health').textContent='Tap Play to sync'},onError:onPlayerError}})};
-function onPlayerState(e){if(e.data===YT.PlayerState.CUED||e.data===YT.PlayerState.PLAYING)refreshQualityOptions();if(app.applying||Date.now()<app.suppressUntil)return;if(e.data===YT.PlayerState.PLAYING)updateState({current_time:app.player.getCurrentTime(),is_playing:true},'play');if(e.data===YT.PlayerState.PAUSED)updateState({current_time:app.player.getCurrentTime(),is_playing:false},'pause')}
+function onPlayerState(e){if(e.data===YT.PlayerState.CUED||e.data===YT.PlayerState.PLAYING)refreshQualityOptions();if(app.pendingPlayback||app.applying||Date.now()<app.suppressUntil)return;if(e.data===YT.PlayerState.PLAYING)updateState({current_time:app.player.getCurrentTime(),is_playing:true},'play');if(e.data===YT.PlayerState.PAUSED)updateState({current_time:app.player.getCurrentTime(),is_playing:false},'pause')}
 function onRateChange(e){if(app.applying)return;updateState({current_time:app.player.getCurrentTime(),playback_speed:e.data},'speed')}
 function onPlayerError(e){const msg={2:'Invalid video URL',5:'This video cannot be played in HTML5',100:'Video unavailable',101:'The owner disabled embedding',150:'The owner disabled embedding'}[e.data]||'This video cannot be played';toast(msg);$('#video-title').textContent=msg}
 
@@ -354,6 +374,12 @@ async function copyLink(){
 }
 $('#copy-link').onclick=copyLink;$('#copy-invite').onclick=copyLink;$('#leave-room').onclick=()=>{app.channel?.unsubscribe();app.peer?.destroy();location.href=`${basePath}/`};
 window.addEventListener('popstate',()=>location.reload());
+window.addEventListener('pagehide',event=>{
+  if(event.persisted || !app.demo || !app.peer)return;
+  if(app.isHost)broadcastPeer({type:'host-left'});
+  else if(app.hostConnection?.open)app.hostConnection.send({type:'leave'});
+  app.peer.destroy();
+});
 window.addEventListener('online',()=>{
   if(!app.demo || app.isHost || !app.peer || app.hostConnection?.open)return;
   app.joinAttempts=0;
