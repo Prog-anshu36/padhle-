@@ -43,7 +43,7 @@
     <section class="workspace">
       <div class="main-column">
         <div class="video-card">
-          <div class="video-frame"><div id="player"></div><div id="player-empty"><span class="empty-icon">▶</span><h2>Load a lecture to begin</h2><p>Paste a YouTube URL below. Everyone in this room will watch together.</p></div></div>
+          <div class="video-frame"><div id="player"></div><video id="file-player" class="hidden" playsinline></video><div id="player-empty"><span class="empty-icon">▶</span><h2>Load a lecture to begin</h2><p>Paste a YouTube URL, or a direct link to a video file, below. Everyone in this room will watch together.</p></div></div>
           <div class="video-info"><div><span class="kicker">NOW STUDYING</span><h2 id="video-title">No video loaded</h2></div><span id="sync-health" class="sync-badge">◎ Ready</span></div>
           <div class="controls">
             <button id="rewind" class="control" title="Back 10 seconds">↶<small>10</small></button><button id="play" class="play" title="Play or pause">▶</button><button id="forward" class="control" title="Forward 10 seconds">↷<small>10</small></button>
@@ -55,7 +55,8 @@
             <button id="landscape" class="control landscape" title="Landscape mode" aria-label="Landscape mode">▰</button>
           </div>
         </div>
-        <div class="load-bar"><input id="video-url" placeholder="Paste a YouTube video URL…" /><button id="load-video" class="primary">Load video</button></div>
+        <div class="load-bar"><input id="video-url" placeholder="Paste a YouTube URL or a direct video link (.mp4, .webm)…" /><button id="load-video" class="primary">Load video</button></div>
+        <p class="micro" style="padding:0 12px 4px">Ad-free tip: host your own video file (Supabase Storage, Google Drive direct link, etc.) and paste its link above — it streams to everyone with zero ads.</p>
         <div class="study-grid">
           <section class="panel timer-panel"><div class="panel-head"><h3>Focus timer</h3><span class="shared">SHARED</span></div><div class="timer-body"><div id="timer-display">25:00</div><div><button id="timer-toggle" class="primary small">Start focus</button><button id="timer-reset" class="ghost small">Reset</button></div></div></section>
           <section class="panel bookmarks-panel"><div class="panel-head"><h3>Bookmarks</h3><button id="add-bookmark" class="text-button">+ Add timestamp</button></div><div id="bookmarks" class="empty-list">No bookmarks yet</div></section>

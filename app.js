@@ -1,20 +1,59 @@
-/* SyncStudy client: YouTube IFrame API + Supabase Realtime authoritative room state. */
+/* SyncStudy client: YouTube IFrame API + direct video files (ad-free) + Supabase Realtime authoritative room state. */
 const $ = (s) => document.querySelector(s);
 const cfg = window.SYNCSTUDY_CONFIG || {};
 const basePath = location.hostname.endsWith('github.io') ? '/padhle-' : '';
 const speedOptions = [.25,.5,.75,1,1.25,1.5,1.75,2,2.25,2.5,2.75,3];
 const uid = sessionStorage.syncstudy_uid || (sessionStorage.syncstudy_uid = crypto.randomUUID());
-const app = { roomId:null, name:'', sb:null, channel:null, player:null, ready:false, applying:false, state:null, lastEvent:null, demo:false, timer:null, notesTimer:null, suppressUntil:0 };
+const app = { roomId:null, name:'', sb:null, channel:null, player:null, mode:'youtube', ready:false, fileReady:true, applying:false, state:null, lastEvent:null, demo:false, timer:null, notesTimer:null, suppressUntil:0 };
 
 function toast(message){const t=$('#toast');t.textContent=message;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2600)}
 function code(){return Math.random().toString(36).slice(2,8).toUpperCase()}
-function videoId(value){try{const u=new URL(value);if(u.hostname.includes('youtu.be'))return u.pathname.slice(1).split('/')[0];if(u.hostname.includes('youtube.com'))return u.searchParams.get('v')||u.pathname.split('/').filter(Boolean).pop()}catch{}return /^[\w-]{11}$/.test(value)?value:null}
+function isFileSource(id){return typeof id==='string'&&id.startsWith('file:')}
+function fileUrl(id){return id.slice(5)}
+function videoId(value){
+  try{
+    const u=new URL(value);
+    if(u.hostname.includes('youtu.be'))return u.pathname.slice(1).split('/')[0];
+    if(u.hostname.includes('youtube.com'))return u.searchParams.get('v')||u.pathname.split('/').filter(Boolean).pop();
+    if(u.protocol==='http:'||u.protocol==='https:')return 'file:'+value;
+  }catch{}
+  return /^[\w-]{11}$/.test(value)?value:null;
+}
+function playerReady(){return app.state&&isFileSource(app.state.video_id)?app.fileReady:app.ready}
+function pGetCurrentTime(){return app.mode==='file'?(app.videoEl.currentTime||0):(app.player?.getCurrentTime()||0)}
+function pGetDuration(){return app.mode==='file'?(app.videoEl.duration||0):(app.player?.getDuration()||0)}
+function pSeekTo(t){if(app.mode==='file'){app.videoEl.currentTime=Math.max(0,t)}else{app.player.seekTo(t,true)}}
+function pPlay(){app.mode==='file'?app.videoEl.play().catch(()=>{}):app.player.playVideo()}
+function pPause(){app.mode==='file'?app.videoEl.pause():app.player.pauseVideo()}
+function pIsPlaying(){return app.mode==='file'?(!app.videoEl.paused&&!app.videoEl.ended):app.player?.getPlayerState()===1}
+function pSetRate(r){app.mode==='file'?(app.videoEl.playbackRate=r):app.player.setPlaybackRate(r)}
+function pSetVolume(v){app.mode==='file'?(app.videoEl.volume=Math.max(0,Math.min(1,v/100))):app.player?.setVolume(v)}
+function pAvailableRates(){return app.mode==='file'?speedOptions:(app.player?.getAvailablePlaybackRates?.()||[1])}
+function loadVideo(s){
+  const id=s.video_id;
+  if(isFileSource(id)){
+    app.mode='file';$('#player')?.classList.add('hidden');$('#file-player').classList.remove('hidden');
+    $('#quality').innerHTML='<option value="default">Auto</option>';$('#quality').disabled=true;
+    const url=fileUrl(id);
+    if(app.videoEl.dataset.src!==url){app.videoEl.dataset.src=url;app.videoEl.src=url;app.videoEl.load();app.videoEl.currentTime=currentProjected(s)}
+    const name=decodeURIComponent(url.split('/').pop()||'Shared video').split('?')[0];
+    $('#video-title').textContent=name||'Shared video (ad-free)';
+  }else{
+    app.mode='youtube';$('#file-player').classList.add('hidden');$('#player')?.classList.remove('hidden');$('#quality').disabled=false;
+    if(!app.player)return;
+    if(app.loadedVideo!==id){
+      app.loadedVideo=id;app.qualityInitialized=false;
+      const video={videoId:id,startSeconds:currentProjected(s)};
+      if(s.is_playing)app.player.loadVideoById(video);else app.player.cueVideoById(video);
+    }
+  }
+}
 function fmt(n){n=Math.max(0,Math.floor(n||0));return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}
 function currentProjected(s){if(!s)return 0;return s.is_playing?s.current_time+Math.max(0,(Date.now()-new Date(s.last_updated_at).getTime())/1000)*s.playback_speed:s.current_time}
 function color(name){return ['#7767ff','#31b7ae','#e76f9c','#e39a45','#4b94e8'][[...name].reduce((a,c)=>a+c.charCodeAt(0),0)%5]}
 const qualityLabels={small:'240p',medium:'360p',large:'480p',hd720:'720p',hd1080:'1080p',highres:'High-res'};
 function refreshQualityOptions(){
-  if(!app.ready)return;const select=$('#quality'),current=select.value;
+  if(!app.ready||app.mode!=='youtube')return;const select=$('#quality'),current=select.value;
   const levels=app.player.getAvailableQualityLevels?.()||[];
   const options=['medium',...levels.filter(q=>['small','large'].includes(q))];
   select.innerHTML='<option value="default">Auto</option>'+options.map(q=>`<option value="${q}">${qualityLabels[q]}${q==='medium'&&!levels.includes(q)?' (requested)':''}</option>`).join('');
@@ -39,12 +78,15 @@ const pathRoom=new URLSearchParams(location.search).get('room')||location.pathna
 
 async function enter(roomId,isCreator=false){
   const name=$('#display-name').value.trim();if(!name)return toast('Add your display name first');if(!/^[A-Z0-9-]{4,16}$/.test(roomId))return toast('Enter a valid room code');
-  app.name=name.slice(0,32);app.roomId=roomId;localStorage.syncstudy_name=app.name;history.pushState({},'',basePath?`${basePath}/?room=${roomId}`:`/room/${roomId}`);
+  app.name=name.slice(0,32);app.roomId=roomId;app.isCreator=isCreator;localStorage.syncstudy_name=app.name;history.pushState({},'',basePath?`${basePath}/?room=${roomId}`:`/room/${roomId}`);
+  if(isCreator)app.roomHostName=app.name; // the creator of the room is the host
   $('#landing').classList.add('hidden');$('#room').classList.remove('hidden');$('#room-id').textContent=roomId;
   if(cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase){
     app.sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{auth:{persistSession:false}});await connectSupabase();
   }else{connectPeerRoom(isCreator)}
 }
+
+function updateHostNameFromPeople(people){const host=people.find(p=>p.isHost);if(host)app.roomHostName=host.name}
 
 async function connectSupabase(){
   const expires=new Date(Date.now()+(cfg.roomExpiryHours||24)*3600000).toISOString();
@@ -57,13 +99,13 @@ async function connectSupabase(){
     .on('broadcast',{event:'chat'},({payload})=>renderMessage(payload))
     .on('broadcast',{event:'bookmark'},()=>loadBookmarks())
     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:`id=eq.${app.roomId}`},p=>receiveState(p.new))
-    .subscribe(async status=>{if(status==='SUBSCRIBED'){setConnection(true);await app.channel.track({name:app.name,user_id:uid,online_at:new Date().toISOString()});loadMessages();loadBookmarks()}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')setConnection(false)});
+    .subscribe(async status=>{if(status==='SUBSCRIBED'){setConnection(true);await app.channel.track({name:app.name,user_id:uid,online_at:new Date().toISOString(),isHost:app.isCreator});loadMessages();loadBookmarks()}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')setConnection(false)});
 }
 
 function roomPeerId(){return `syncstudy-${app.roomId.toLowerCase().replace(/[^a-z0-9-]/g,'')}`}
 function peerOptions(){return{config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:openrelay.metered.ca:80'},{urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},{urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},{urls:'turns:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}]}}}
 function connectPeerRoom(isCreator){
-  app.demo=true;app.people=new Map([[uid,{name:app.name,user_id:uid}]]);app.connections=new Map();
+  app.demo=true;app.people=new Map([[uid,{name:app.name,user_id:uid,isHost:isCreator}]]);app.connections=new Map();
   app.state=JSON.parse(localStorage.getItem(`syncstudy_state:${app.roomId}`)||'null')||baseState();applyState(app.state,true);renderDemoPeople();
   if(!window.Peer){setConnection(false,'P2P unavailable');return toast('Realtime service could not load')}
   if(isCreator)startPeerHost();else startPeerClient();
@@ -162,10 +204,10 @@ function handlePeerMessage(m,conn,hostSide){
   if(m.type==='state')receiveState(m.data);if(m.type==='chat')renderMessage(m.data);if(m.type==='presence'){app.people=new Map(m.people.map(p=>[p.user_id,p]));renderDemoPeople()}
 }
 function baseState(){return{id:app.roomId,video_id:null,current_time:0,playback_speed:1,is_playing:false,last_action:'join',last_updated_at:new Date().toISOString(),last_actor_id:uid,event_id:crypto.randomUUID(),notes:'',timer_end_at:null,timer_duration:1500}}
-function renderDemoPeople(){renderPeople([...app.people.values()])}
+function renderDemoPeople(){const all=[...app.people.values()];updateHostNameFromPeople(all);renderPeople(all)}
 function setConnection(ok,label){$('#connection').className=`status ${ok?'connected':'offline'}`;$('#connection').innerHTML=`<i></i> ${label||(ok?'Live sync':'Offline')}`}
 
-function renderPresence(){const all=Object.values(app.channel.presenceState()).flat();renderPeople(all)}
+function renderPresence(){const all=Object.values(app.channel.presenceState()).flat();updateHostNameFromPeople(all);renderPeople(all)}
 function renderPeople(people){$('#participant-count').textContent=people.length;$('#participants-list').innerHTML=people.map(p=>`<div class="participant"><span class="avatar" style="background:${color(p.name)}33;color:${color(p.name)}">${escapeHtml(p.name[0].toUpperCase())}</span><div><div class="participant-name">${escapeHtml(p.name)}${p.user_id===uid?' (you)':''}</div><div class="participant-state">Studying now</div></div><i class="online"></i></div>`).join('')}
 function escapeHtml(v){const d=document.createElement('div');d.textContent=v;return d.innerHTML}
 
@@ -179,40 +221,89 @@ async function updateState(patch,action){
 function receiveState(s){if(!s||s.event_id===app.lastEvent)return;if(app.state&&new Date(s.last_updated_at)<new Date(app.state.last_updated_at))return;app.state=s;applyState(s,true)}
 function applyState(s,remote){
   if(!s)return;app.applying=true;$('#speed').value=s.playback_speed;$('#notes').value=s.notes||'';renderTimer();
-  if(app.ready&&s.video_id){
+  if(s.video_id&&(isFileSource(s.video_id)?app.fileReady:app.ready)){
     $('#player-empty').classList.add('hidden');
-    if(app.loadedVideo!==s.video_id){
-      app.loadedVideo=s.video_id;
-      app.qualityInitialized=false;
-      const video={videoId:s.video_id,startSeconds:currentProjected(s)};
-      if(s.is_playing)app.player.loadVideoById(video);else app.player.cueVideoById(video);
-    }
-    app.player.setPlaybackRate(s.playback_speed);const drift=Math.abs(app.player.getCurrentTime()-currentProjected(s));if(remote&&drift>1.5)app.player.seekTo(currentProjected(s),true);
-    if(s.is_playing&&app.player.getPlayerState()!==1)app.player.playVideo();if(!s.is_playing&&app.player.getPlayerState()===1)app.player.pauseVideo();
-    const title=app.player.getVideoData?.()?.title;if(title)$('#video-title').textContent=title;
+    loadVideo(s);
+    if(app.mode==='youtube'&&!app.player){app.applying=false;return}
+    pSetRate(s.playback_speed);const drift=Math.abs(pGetCurrentTime()-currentProjected(s));if(remote&&drift>1.5)pSeekTo(currentProjected(s));
+    if(s.is_playing&&!pIsPlaying())pPlay();if(!s.is_playing&&pIsPlaying())pPause();
+    if(app.mode==='youtube'){const title=app.player.getVideoData?.()?.title;if(title)$('#video-title').textContent=title}
   }
   $('#play').textContent=s.is_playing?'❚❚':'▶';$('#sync-health').textContent=remote?'◎ Synced':'◎ Updated';setTimeout(()=>app.applying=false,350);
 }
 
-window.onYouTubeIframeAPIReady=()=>{app.player=new YT.Player('player',{height:'100%',width:'100%',playerVars:{controls:0,rel:0,modestbranding:1,playsinline:1,origin:location.origin},events:{onReady:e=>{app.ready=true;e.target.setVolume(+$('#volume').value);if(app.state)applyState(app.state,true);setInterval(tick,500);setInterval(driftCheck,5000)},onStateChange:onPlayerState,onPlaybackRateChange:onRateChange,onPlaybackQualityChange:()=>{},onError:onPlayerError}})};
+window.onYouTubeIframeAPIReady=()=>{app.player=new YT.Player('player',{height:'100%',width:'100%',playerVars:{controls:0,rel:0,modestbranding:1,playsinline:1,origin:location.origin},events:{onReady:e=>{app.ready=true;e.target.setVolume(+$('#volume').value);if(app.state)applyState(app.state,true)},onStateChange:onPlayerState,onPlaybackRateChange:onRateChange,onPlaybackQualityChange:()=>{},onError:onPlayerError}})};
 function onPlayerState(e){if(e.data===YT.PlayerState.CUED||e.data===YT.PlayerState.PLAYING)refreshQualityOptions();if(app.applying||Date.now()<app.suppressUntil)return;if(e.data===YT.PlayerState.PLAYING)updateState({current_time:app.player.getCurrentTime(),is_playing:true},'play');if(e.data===YT.PlayerState.PAUSED)updateState({current_time:app.player.getCurrentTime(),is_playing:false},'pause')}
 function onRateChange(e){if(app.applying)return;updateState({current_time:app.player.getCurrentTime(),playback_speed:e.data},'speed')}
 function onPlayerError(e){const msg={2:'Invalid video URL',5:'This video cannot be played in HTML5',100:'Video unavailable',101:'The owner disabled embedding',150:'The owner disabled embedding'}[e.data]||'This video cannot be played';toast(msg);$('#video-title').textContent=msg}
-function tick(){if(!app.ready)return;const now=app.player.getCurrentTime()||0,dur=app.player.getDuration()||0;$('#time').textContent=`${fmt(now)} / ${fmt(dur)}`;if(!$('#seek').matches(':active'))$('#seek').value=dur?now/dur*1000:0;const t=app.player.getVideoData?.()?.title;if(t)$('#video-title').textContent=t}
-function driftCheck(){if(!app.ready||!app.state||!app.state.is_playing)return;const drift=Math.abs(app.player.getCurrentTime()-currentProjected(app.state));if(drift>1.5){app.applying=true;app.player.seekTo(currentProjected(app.state),true);setTimeout(()=>app.applying=false,350);$('#sync-health').textContent='◎ Drift corrected'}}
 
-$('#play').onclick=()=>{if(!app.ready||!app.state?.video_id)return toast('Load a video first');app.player.getPlayerState()===1?app.player.pauseVideo():app.player.playVideo()};
-$('#rewind').onclick=()=>seekBy(-10);$('#forward').onclick=()=>seekBy(10);function seekBy(n){if(!app.ready)return;const t=Math.max(0,app.player.getCurrentTime()+n);app.suppressUntil=Date.now()+500;app.player.seekTo(t,true);updateState({current_time:t},'seek')}
-$('#seek').onchange=e=>{const t=(+e.target.value/1000)*(app.player.getDuration()||0);app.suppressUntil=Date.now()+500;app.player.seekTo(t,true);updateState({current_time:t},'seek')};
-$('#speed').onchange=e=>{const wanted=+e.target.value,rates=app.player?.getAvailablePlaybackRates?.()||[1];const nearest=rates.reduce((a,b)=>Math.abs(b-wanted)<Math.abs(a-wanted)?b:a,rates[0]);if(nearest!==wanted)toast(`${wanted}x is not supported for this video; using ${nearest}x`);app.player.setPlaybackRate(nearest);updateState({current_time:app.player.getCurrentTime(),playback_speed:nearest},'speed')};
-$('#quality').onchange=e=>{if(!app.ready)return;const wanted=e.target.value;app.preferredQuality=wanted;app.player.setPlaybackQuality?.(wanted);setTimeout(()=>{const actual=app.player.getPlaybackQuality?.()||'default';if(actual!=='default')e.target.value=actual},500)};
-$('#volume').oninput=e=>app.player?.setVolume(+e.target.value);$('#fullscreen').onclick=()=>$('.video-frame').requestFullscreen?.();
+app.videoEl=$('#file-player');
+app.videoEl.addEventListener('play',()=>{if(app.mode!=='file'||app.applying||Date.now()<app.suppressUntil)return;updateState({current_time:app.videoEl.currentTime,is_playing:true},'play')});
+app.videoEl.addEventListener('pause',()=>{if(app.mode!=='file'||app.applying||Date.now()<app.suppressUntil)return;updateState({current_time:app.videoEl.currentTime,is_playing:false},'pause')});
+app.videoEl.addEventListener('ratechange',()=>{if(app.mode!=='file'||app.applying)return;updateState({current_time:app.videoEl.currentTime,playback_speed:app.videoEl.playbackRate},'speed')});
+app.videoEl.addEventListener('error',()=>{if(app.mode!=='file')return;toast('This video link could not be played — check the URL is a direct, public video file');$('#video-title').textContent='Playback error'});
+
+setInterval(tick,500);setInterval(driftCheck,5000);
+function tick(){if(!playerReady()||!app.state?.video_id)return;const now=pGetCurrentTime(),dur=pGetDuration();$('#time').textContent=`${fmt(now)} / ${fmt(dur)}`;if(!$('#seek').matches(':active'))$('#seek').value=dur?now/dur*1000:0;if(app.mode==='youtube'){const t=app.player.getVideoData?.()?.title;if(t)$('#video-title').textContent=t}}
+function driftCheck(){if(!playerReady()||!app.state||!app.state.is_playing)return;const drift=Math.abs(pGetCurrentTime()-currentProjected(app.state));if(drift>1.5){app.applying=true;pSeekTo(currentProjected(app.state));setTimeout(()=>app.applying=false,350);$('#sync-health').textContent='◎ Drift corrected'}}
+
+$('#play').onclick=()=>{if(!playerReady()||!app.state?.video_id)return toast('Load a video first');pIsPlaying()?pPause():pPlay()};
+$('#rewind').onclick=()=>seekBy(-10);$('#forward').onclick=()=>seekBy(10);function seekBy(n){if(!playerReady())return;const t=Math.max(0,pGetCurrentTime()+n);app.suppressUntil=Date.now()+500;pSeekTo(t);updateState({current_time:t},'seek')}
+$('#seek').onchange=e=>{if(!playerReady())return;const t=(+e.target.value/1000)*(pGetDuration()||0);app.suppressUntil=Date.now()+500;pSeekTo(t);updateState({current_time:t},'seek')};
+$('#speed').onchange=e=>{if(!playerReady())return;const wanted=+e.target.value,rates=pAvailableRates();const nearest=rates.reduce((a,b)=>Math.abs(b-wanted)<Math.abs(a-wanted)?b:a,rates[0]);if(nearest!==wanted)toast(`${wanted}x is not supported for this video; using ${nearest}x`);pSetRate(nearest);updateState({current_time:pGetCurrentTime(),playback_speed:nearest},'speed')};
+$('#quality').onchange=e=>{if(!app.ready||app.mode!=='youtube')return;const wanted=e.target.value;app.preferredQuality=wanted;app.player.setPlaybackQuality?.(wanted);setTimeout(()=>{const actual=app.player.getPlaybackQuality?.()||'default';if(actual!=='default')e.target.value=actual},500)};
+$('#volume').oninput=e=>pSetVolume(+e.target.value);$('#fullscreen').onclick=()=>$('.video-frame').requestFullscreen?.();
 $('#landscape').onclick=async()=>{try{await $('.video-frame').requestFullscreen?.();await screen.orientation?.lock?.('landscape');toast('Landscape mode enabled')}catch{toast('Rotate your phone to landscape; orientation lock is not supported here')}};
-$('#load-video').onclick=()=>{const id=videoId($('#video-url').value.trim());if(!id)return toast('Paste a valid YouTube URL');updateState({video_id:id,current_time:0,is_playing:false,playback_speed:1},'video_change');$('#video-url').value=''};
+$('#load-video').onclick=()=>{const id=videoId($('#video-url').value.trim());if(!id)return toast('Paste a valid YouTube URL or a direct video link');updateState({video_id:id,current_time:0,is_playing:false,playback_speed:1},'video_change');$('#video-url').value=''};
 
 async function sendChat(text){const m={id:crypto.randomUUID(),room_id:app.roomId,sender_id:uid,sender_name:app.name,message:text,created_at:new Date().toISOString()};if(app.demo){if(app.isHost)broadcastPeer({type:'chat',data:m});else if(app.hostConnection?.open)app.hostConnection.send({type:'chat',data:m})}else{await app.sb.from('messages').insert(m);app.channel.send({type:'broadcast',event:'chat',payload:m})}renderMessage(m)}
 $('#chat-form').onsubmit=e=>{e.preventDefault();const i=$('#chat-input'),v=i.value.trim();if(v){sendChat(v);i.value=''}};
-function renderMessage(m){if(document.querySelector(`[data-message="${m.id}"]`))return;$('.welcome')?.remove();const d=document.createElement('div');d.className='message';d.dataset.message=m.id;d.innerHTML=`<div class="message-meta"><b>${escapeHtml(m.sender_name)}</b>${new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</div><p>${escapeHtml(m.message)}</p>`;$('#messages').append(d);$('#messages').scrollTop=$('#messages').scrollHeight}
+
+/* ---- Intensity: hardcoded away-reply bot, active only when the room host's display name is exactly "ANSHU" ---- */
+const INTENSITY_NAME='Intensity';
+const INTENSITY_FIRST_WAIT_MS=4*60*1000; // 4 minutes of silence from the host
+const INTENSITY_REPEAT_WAIT_MS=60*1000; // if someone keeps messaging, nudge again after this long
+const INTENSITY_REPLIES=[
+  'Boss is a bit busy right now — I\'ll let him know you messaged.',
+  'वो अभी किसी काम में लगे हैं, थोड़ी देर में देख लेंगे।',
+  'Boss might be full-screen somewhere, didn\'t notice the message yet — I\'ll flag it.',
+  'Give him a few minutes, he\'s probably in the middle of something.',
+  'He\'s around, just caught up with something — I\'ll tell him you\'re waiting.',
+  'शायद स्क्रीन पर busy हैं अभी, मैं बता देता हूँ उन्हें।',
+  'Boss hasn\'t seen this yet, I\'ll make sure it reaches him.',
+  'He\'s working on something right now, I\'ll pass this along.',
+  'Thoda busy lag rahe hain abhi, but I\'ll let him know.',
+  'Noted — I\'ll tell boss you\'re looking for him.'
+];
+const INTENSITY_NUDGE_REPLIES=[
+  'I\'ve already told him once — he\'ll get to it, just hang tight.',
+  'Ek baar bata diya hai maine, thoda sabr rakhiye.',
+  'Still with him on it — no need to repeat, I\'ve got it noted.',
+  'I heard you the first time — let me get him, give it a moment.',
+  'Already flagged it for boss, please wait a little.',
+  'मैंने बता दिया है, बस थोड़ा समय दीजिए।'
+];
+function pickReply(pool){return pool[Math.floor(Math.random()*pool.length)]}
+function botSendSystemMessage(text){
+  const m={id:crypto.randomUUID(),room_id:app.roomId,sender_id:'intensity-bot',sender_name:INTENSITY_NAME,message:text,created_at:new Date().toISOString()};
+  if(app.demo){if(app.isHost)broadcastPeer({type:'chat',data:m})}else{app.channel?.send({type:'broadcast',event:'chat',payload:m})}
+  renderMessage(m);
+}
+function scheduleBotReply(){
+  const wait=app.botHasReplied?INTENSITY_REPEAT_WAIT_MS:INTENSITY_FIRST_WAIT_MS;
+  clearTimeout(app.botTimer);
+  app.botTimer=setTimeout(()=>{
+    botSendSystemMessage(app.botHasReplied?pickReply(INTENSITY_NUDGE_REPLIES):pickReply(INTENSITY_REPLIES));
+    app.botHasReplied=true;
+  },wait);
+}
+function handleBotWatch(m){
+  if(m.sender_id==='intensity-bot')return; // ignore the bot's own messages
+  if(app.roomHostName!=='ANSHU')return; // only active when the room host's display name is exactly "ANSHU"
+  if(m.sender_name===app.roomHostName){clearTimeout(app.botTimer);app.botHasReplied=false;return} // host replied — stand down
+  if(app.name===app.roomHostName)scheduleBotReply(); // only the host's own session drives sending, so the bot doesn't post twice
+}
+function renderMessage(m){if(document.querySelector(`[data-message="${m.id}"]`))return;$('.welcome')?.remove();const d=document.createElement('div');d.className='message';d.dataset.message=m.id;d.innerHTML=`<div class="message-meta"><b>${escapeHtml(m.sender_name)}</b>${new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</div><p>${escapeHtml(m.message)}</p>`;$('#messages').append(d);$('#messages').scrollTop=$('#messages').scrollHeight;handleBotWatch(m)}
 async function loadMessages(){const {data}=await app.sb.from('messages').select('*').eq('room_id',app.roomId).order('created_at').limit(100);data?.forEach(renderMessage)}
 
 $('#notes').oninput=()=>{const s=$('#notes-state');s.textContent='Saving…';clearTimeout(app.notesTimer);app.notesTimer=setTimeout(()=>{updateState({notes:$('#notes').value},'notes');s.textContent='Saved'},700)};
