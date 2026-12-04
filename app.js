@@ -325,7 +325,7 @@ function scheduleBotReply(){
 }
 function handleBotWatch(m){
   if(m.sender_id==='intensity-bot')return; // ignore the bot's own messages
-  if(app.roomHostName!=='ANSHU')return; // only active when the room host's display name is exactly "ANSHU"
+  if((app.roomHostName||'').trim().toUpperCase()!=='ANSHU')return; // active when the room host's display name is "anshu", case-insensitive
   if(m.sender_name===app.roomHostName){
     clearTimeout(app.botTimer);
     if(app.botHasReplied&&app.botLastWaitingUser&&app.name===app.roomHostName){
