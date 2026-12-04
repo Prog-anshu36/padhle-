@@ -201,7 +201,7 @@ function handlePeerMessage(m,conn,hostSide){
   }
   if(hostSide&&m.type==='state'){app.state=m.data;localStorage.setItem(`syncstudy_state:${app.roomId}`,JSON.stringify(m.data));applyState(m.data,true);broadcastPeer(m,conn);return}
   if(hostSide&&m.type==='chat'){renderMessage(m.data);broadcastPeer(m,conn);return}
-  if(m.type==='state')receiveState(m.data);if(m.type==='chat')renderMessage(m.data);if(m.type==='presence'){app.people=new Map(m.people.map(p=>[p.user_id,p]));renderDemoPeople()}
+  if(m.type==='state')(app.state=m.data,applyState(m.data,true));if(m.type==='chat')renderMessage(m.data);if(m.type==='presence'){app.people=new Map(m.people.map(p=>[p.user_id,p]));renderDemoPeople()}
 }
 function baseState(){return{id:app.roomId,video_id:null,current_time:0,playback_speed:1,is_playing:false,last_action:'join',last_updated_at:new Date().toISOString(),last_actor_id:uid,event_id:crypto.randomUUID(),notes:'',timer_end_at:null,timer_duration:1500}}
 function renderDemoPeople(){const all=[...app.people.values()];updateHostNameFromPeople(all);renderPeople(all)}
@@ -226,13 +226,22 @@ function applyState(s,remote){
     loadVideo(s);
     if(app.mode==='youtube'&&!app.player){app.applying=false;return}
     pSetRate(s.playback_speed);const drift=Math.abs(pGetCurrentTime()-currentProjected(s));if(remote&&drift>1.5)pSeekTo(currentProjected(s));
+      if(!pGetDuration()){
+        app.pendingPlayback=true;
+        $('#sync-health').textContent='Loading player…';
+        app.applying=false;
+        return;
+      }
+      app.pendingPlayback=false;
+      pSetRate(s.playback_speed);
+      if(remote&&Math.abs(pGetCurrentTime()-currentProjected(s))>1.5)pSeekTo(currentProjected(s));
     if(s.is_playing&&!pIsPlaying())pPlay();if(!s.is_playing&&pIsPlaying())pPause();
     if(app.mode==='youtube'){const title=app.player.getVideoData?.()?.title;if(title)$('#video-title').textContent=title}
   }
   $('#play').textContent=s.is_playing?'❚❚':'▶';$('#sync-health').textContent=remote?'◎ Synced':'◎ Updated';setTimeout(()=>app.applying=false,350);
 }
 
-window.onYouTubeIframeAPIReady=()=>{app.player=new YT.Player('player',{height:'100%',width:'100%',playerVars:{controls:0,rel:0,modestbranding:1,playsinline:1,origin:location.origin},events:{onReady:e=>{app.ready=true;e.target.setVolume(+$('#volume').value);if(app.state)applyState(app.state,true)},onStateChange:onPlayerState,onPlaybackRateChange:onRateChange,onPlaybackQualityChange:()=>{},onError:onPlayerError}})};
+window.onYouTubeIframeAPIReady=()=>{app.player=new YT.Player('player',{height:'100%',width:'100%',playerVars:{controls:0,rel:0,modestbranding:1,playsinline:1,origin:location.origin},events:{onReady:e=>{app.ready=true;e.target.setVolume(+$('#volume').value);if(app.state)applyState(app.state,true)},onStateChange:onPlayerState,onPlaybackRateChange:onRateChange,onPlaybackQualityChange:()=>{},onAutoplayBlocked:()=>{app.autoplayBlocked=true;$('#sync-health').textContent='Tap Play to sync'},onError:onPlayerError}})};
 function onPlayerState(e){if(e.data===YT.PlayerState.CUED||e.data===YT.PlayerState.PLAYING)refreshQualityOptions();if(app.applying||Date.now()<app.suppressUntil)return;if(e.data===YT.PlayerState.PLAYING)updateState({current_time:app.player.getCurrentTime(),is_playing:true},'play');if(e.data===YT.PlayerState.PAUSED)updateState({current_time:app.player.getCurrentTime(),is_playing:false},'pause')}
 function onRateChange(e){if(app.applying)return;updateState({current_time:app.player.getCurrentTime(),playback_speed:e.data},'speed')}
 function onPlayerError(e){const msg={2:'Invalid video URL',5:'This video cannot be played in HTML5',100:'Video unavailable',101:'The owner disabled embedding',150:'The owner disabled embedding'}[e.data]||'This video cannot be played';toast(msg);$('#video-title').textContent=msg}
@@ -244,10 +253,10 @@ app.videoEl.addEventListener('ratechange',()=>{if(app.mode!=='file'||app.applyin
 app.videoEl.addEventListener('error',()=>{if(app.mode!=='file')return;toast('This video link could not be played — check the URL is a direct, public video file');$('#video-title').textContent='Playback error'});
 
 setInterval(tick,500);setInterval(driftCheck,5000);
-function tick(){if(!playerReady()||!app.state?.video_id)return;const now=pGetCurrentTime(),dur=pGetDuration();$('#time').textContent=`${fmt(now)} / ${fmt(dur)}`;if(!$('#seek').matches(':active'))$('#seek').value=dur?now/dur*1000:0;if(app.mode==='youtube'){const t=app.player.getVideoData?.()?.title;if(t)$('#video-title').textContent=t}}
-function driftCheck(){if(!playerReady()||!app.state||!app.state.is_playing)return;const drift=Math.abs(pGetCurrentTime()-currentProjected(app.state));if(drift>1.5){app.applying=true;pSeekTo(currentProjected(app.state));setTimeout(()=>app.applying=false,350);$('#sync-health').textContent='◎ Drift corrected'}}
+function tick(){if(!playerReady()||!app.state?.video_id)return;if(app.pendingPlayback&&pGetDuration())applyState(app.state,true);const now=pGetCurrentTime(),dur=pGetDuration();$('#time').textContent=`${fmt(now)} / ${fmt(dur)}`;if(!$('#seek').matches(':active'))$('#seek').value=dur?now/dur*1000:0;if(app.mode==='youtube'){const t=app.player.getVideoData?.()?.title;if(t)$('#video-title').textContent=t}}
+function driftCheck(){if(!playerReady()||!pGetDuration()||app.autoplayBlocked||!app.state||!app.state.is_playing)return;const drift=Math.abs(pGetCurrentTime()-currentProjected(app.state));if(drift>1.5){app.applying=true;pSeekTo(currentProjected(app.state));setTimeout(()=>app.applying=false,350);$('#sync-health').textContent='◎ Drift corrected'}}
 
-$('#play').onclick=()=>{if(!playerReady()||!app.state?.video_id)return toast('Load a video first');pIsPlaying()?pPause():pPlay()};
+$('#play').onclick=()=>{if(!playerReady()||!app.state?.video_id)return toast('Load a video first');if(app.autoplayBlocked){app.autoplayBlocked=false;pSeekTo(currentProjected(app.state));pPlay();return}pIsPlaying()?pPause():pPlay()};
 $('#rewind').onclick=()=>seekBy(-10);$('#forward').onclick=()=>seekBy(10);function seekBy(n){if(!playerReady())return;const t=Math.max(0,pGetCurrentTime()+n);app.suppressUntil=Date.now()+500;pSeekTo(t);updateState({current_time:t},'seek')}
 $('#seek').onchange=e=>{if(!playerReady())return;const t=(+e.target.value/1000)*(pGetDuration()||0);app.suppressUntil=Date.now()+500;pSeekTo(t);updateState({current_time:t},'seek')};
 $('#speed').onchange=e=>{if(!playerReady())return;const wanted=+e.target.value,rates=pAvailableRates();const nearest=rates.reduce((a,b)=>Math.abs(b-wanted)<Math.abs(a-wanted)?b:a,rates[0]);if(nearest!==wanted)toast(`${wanted}x is not supported for this video; using ${nearest}x`);pSetRate(nearest);updateState({current_time:pGetCurrentTime(),playback_speed:nearest},'speed')};
