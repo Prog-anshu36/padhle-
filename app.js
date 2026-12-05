@@ -290,7 +290,7 @@ $('#chat-form').onsubmit=e=>{e.preventDefault();const i=$('#chat-input'),v=i.val
 
 /* ---- Intensity: hardcoded away-reply bot, active only when the room host's display name is exactly "ANSHU" ---- */
 const INTENSITY_NAME='Intensity';
-const INTENSITY_FIRST_WAIT_MS=2*60*1000; // 2 minutes of silence from the host, before the bot's first reply
+const INTENSITY_FIRST_WAIT_MS=1*60*1000; // 1 minute of silence from the host, before the bot's first reply
 const INTENSITY_REPLIES=[
   'Boss is a bit busy right now — I\'ll let him know you messaged.',
   'वो अभी किसी काम में लगे हैं, थोड़ी देर में देख लेंगे।',
@@ -319,7 +319,21 @@ const INTENSITY_NUDGE_REPLIES=[
   'Still with him on it — no need to repeat, I\'ve got it noted.',
   'I heard you the first time — let me get him, give it a moment.',
   'Already flagged it for boss, please wait a little.',
-  'मैंने बता दिया है, बस थोड़ा समय दीजिए।'
+  'मैंने बता दिया है, बस थोड़ा समय दीजिए।',
+  'Boss ko bata chuki hoon, thoda ruk jaiye please.',
+  'No need to send it again — he\'ll see it as soon as he\'s free.',
+  'एक बार में ही बता दिया था, थोड़ा patience रखिए।',
+  'I\'m already on it, just give him a little more time.',
+  'Maine note kar liya hai, bas thoda wait kijiye.',
+  'He knows you\'re waiting — repeating it won\'t speed things up.',
+  'अभी भी busy हैं वो, मैंने बता दिया है, थोड़ा सब्र रखिए।',
+  'Already passed it on — no need to keep messaging.',
+  'Boss tak baat pahunch gayi hai, bas thoda aur wait kijiye.',
+  'I\'ve got it, no need to repeat — he\'ll reply once he\'s free.',
+  'वही बात है, मैंने पहले ही बता दिया है उन्हें।',
+  'Hang in there, he\'s still caught up with the same thing.',
+  'Already noted once, please don\'t send it again and again.',
+  'Main bata chuki hoon unhe, bas thoda intezaar kijiye.'
 ];
 const INTENSITY_HANDOVER_REPLIES=[
   'Boss, {name} aapse baat karna chahte hain.',
