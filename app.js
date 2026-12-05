@@ -345,6 +345,38 @@ const INTENSITY_HANDOVER_REPLIES=[
   'Boss, just letting you know — {name} was looking for you.',
   'बॉस, {name} ने आपको मैसेज किया था।'
 ];
+const INTENSITY_DISTRACTION_REPLIES=[
+  'Boss, aap distract ho rahe ho — exams aa rahe hain, focus kijiye.',
+  'Boss, you\'re getting distracted — your exams are close, stay focused.',
+  'थोड़ा chat kam kijiye boss, padhai pe dhyan dijiye.',
+  'Boss, itni baatein theek hai, par ab focus wapas pe le aaiye.',
+  'Exams approaching hain boss, chatting thodi kam kar dijiye.',
+  'Boss, focus laaiye — baad mein baat kar lenge.',
+  'आपका ध्यान भटक रहा है बॉस, पढ़ाई पर वापस आइए।',
+  'Boss, get back to your books — the chat can wait.',
+  'Thoda distract ho rahe ho boss, padhai zaroori hai abhi.',
+  'Boss, exams ka time hai, thoda serious ho jaiye.',
+  'इतनी बातें ठीक है बॉस, लेकिन अभी पढ़ाई ज़्यादा ज़रूरी है।',
+  'Boss, stay on track — you don\'t want to lose this time.',
+  'Chatting can continue later, boss — abhi focus mode on kijiye.',
+  'बॉस, एग्ज़ाम नज़दीक हैं, अभी थोड़ा ध्यान लगाइए।',
+  'Boss, you\'re drifting off topic — let\'s get back to studying.',
+  'Thoda kam type kijiye boss, padhai pe wapas aaiye.',
+  'Boss, remember why you\'re here — the books are waiting.',
+  'अभी distraction छोड़िए बॉस, थोड़ी मेहनत और कर लीजिए।',
+  'Boss, just a reminder — focus now, chat later.',
+  'Exams ke din paas hain boss, is waqt ka sadupyog kijiye.'
+];
+const INTENSITY_ACK_REPLIES=[
+  'Yes boss.',
+  'Okay boss, no problem.',
+  'Ji boss.',
+  'Done, boss.',
+  'Okay boss!',
+  'Got it, boss.',
+  'Haan boss, ho jayega.',
+  'Yes boss, noted.'
+];
 function pickReply(pool){return pool[Math.floor(Math.random()*pool.length)]}
 function botSendSystemMessage(text){
   const m={id:crypto.randomUUID(),room_id:app.roomId,sender_id:'intensity-bot',sender_name:INTENSITY_NAME,message:text,created_at:new Date().toISOString()};
@@ -363,6 +395,15 @@ function scheduleBotReply(){
     app.botHasReplied=true;
   },INTENSITY_FIRST_WAIT_MS);
 }
+function checkHostDistraction(){
+  const now=Date.now();
+  app.hostMsgTimes=(app.hostMsgTimes||[]).filter(t=>now-t<90000); // messages within the last 90 seconds
+  app.hostMsgTimes.push(now);
+  if(app.hostMsgTimes.length>=3&&(!app.lastDistractionNag||now-app.lastDistractionNag>60000)){
+    app.lastDistractionNag=now;
+    botSendSystemMessage(pickReply(INTENSITY_DISTRACTION_REPLIES));
+  }
+}
 function handleBotWatch(m){
   if(m.sender_id==='intensity-bot')return; // ignore the bot's own messages
   if((app.roomHostName||'').trim().toUpperCase()!=='ANSHU')return; // active when the room host's display name is "anshu", case-insensitive
@@ -372,6 +413,10 @@ function handleBotWatch(m){
       botSendSystemMessage(pickReply(INTENSITY_HANDOVER_REPLIES).replace('{name}',app.botLastWaitingUser));
     }
     app.botHasReplied=false;app.botLastWaitingUser=null;
+    if(app.name===app.roomHostName){ // only the host's own session drives these replies, so the bot doesn't post twice
+      if(/\bintensity\b/i.test(m.message))botSendSystemMessage(pickReply(INTENSITY_ACK_REPLIES));
+      checkHostDistraction();
+    }
     return; // host replied — stand down
   }
   app.botLastWaitingUser=m.sender_name;
