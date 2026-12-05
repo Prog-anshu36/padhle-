@@ -83,14 +83,14 @@ const pathRoom=new URLSearchParams(location.search).get('room')||location.pathna
 async function enter(roomId,isCreator=false){
   const name=$('#display-name').value.trim();if(!name)return toast('Add your display name first');if(!/^[A-Z0-9-]{4,16}$/.test(roomId))return toast('Enter a valid room code');
   app.name=name.slice(0,32);app.roomId=roomId;app.isCreator=isCreator;localStorage.syncstudy_name=app.name;history.pushState({},'',basePath?`${basePath}/?room=${roomId}`:`/room/${roomId}`);
-  if(isCreator)app.roomHostName=app.name; // the creator of the room is the host
+  if(app.name.trim().toUpperCase()==='ANSHU')app.roomHostName=app.name; // "host" = whoever is named Anshu, not whoever technically created the room
   $('#landing').classList.add('hidden');$('#room').classList.remove('hidden');$('#room-id').textContent=roomId;
   if(cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase){
     app.sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{auth:{persistSession:false}});await connectSupabase();
   }else{connectPeerRoom(isCreator)}
 }
 
-function updateHostNameFromPeople(people){const host=people.find(p=>p.isHost);if(host)app.roomHostName=host.name}
+function updateHostNameFromPeople(people){const host=people.find(p=>(p.name||'').trim().toUpperCase()==='ANSHU');app.roomHostName=host?host.name:(app.name.trim().toUpperCase()==='ANSHU'?app.name:null)}
 
 async function connectSupabase(){
   const expires=new Date(Date.now()+(cfg.roomExpiryHours||24)*3600000).toISOString();
