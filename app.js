@@ -290,8 +290,7 @@ $('#chat-form').onsubmit=e=>{e.preventDefault();const i=$('#chat-input'),v=i.val
 
 /* ---- Intensity: hardcoded away-reply bot, active only when the room host's display name is exactly "ANSHU" ---- */
 const INTENSITY_NAME='Intensity';
-const INTENSITY_FIRST_WAIT_MS=2*60*1000; // 2 minutes of silence from the host
-const INTENSITY_REPEAT_WAIT_MS=60*1000; // if someone keeps messaging, nudge again after this long
+const INTENSITY_FIRST_WAIT_MS=2*60*1000; // 2 minutes of silence from the host, before the bot's first reply
 const INTENSITY_REPLIES=[
   'Boss is a bit busy right now — I\'ll let him know you messaged.',
   'वो अभी किसी काम में लगे हैं, थोड़ी देर में देख लेंगे।',
@@ -336,12 +335,16 @@ function botSendSystemMessage(text){
   renderMessage(m);
 }
 function scheduleBotReply(){
-  const wait=app.botHasReplied?INTENSITY_REPEAT_WAIT_MS:INTENSITY_FIRST_WAIT_MS;
   clearTimeout(app.botTimer);
+  if(app.botHasReplied){
+    // bot has already spoken once during this silence — reply to every further message instantly, no more waiting
+    botSendSystemMessage(pickReply(INTENSITY_NUDGE_REPLIES));
+    return;
+  }
   app.botTimer=setTimeout(()=>{
-    botSendSystemMessage(app.botHasReplied?pickReply(INTENSITY_NUDGE_REPLIES):pickReply(INTENSITY_REPLIES));
+    botSendSystemMessage(pickReply(INTENSITY_REPLIES));
     app.botHasReplied=true;
-  },wait);
+  },INTENSITY_FIRST_WAIT_MS);
 }
 function handleBotWatch(m){
   if(m.sender_id==='intensity-bot')return; // ignore the bot's own messages
