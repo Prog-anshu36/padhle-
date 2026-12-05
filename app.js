@@ -82,7 +82,9 @@ const pathRoom=new URLSearchParams(location.search).get('room')||location.pathna
 
 async function enter(roomId,isCreator=false){
   const name=$('#display-name').value.trim();if(!name)return toast('Add your display name first');if(!/^[A-Z0-9-]{4,16}$/.test(roomId))return toast('Enter a valid room code');
-  app.name=name.slice(0,32);app.roomId=roomId;app.isCreator=isCreator;localStorage.syncstudy_name=app.name;history.pushState({},'',basePath?`${basePath}/?room=${roomId}`:`/room/${roomId}`);
+  app.name=name.slice(0,32);app.roomId=roomId;
+  if((!cfg.supabaseUrl||!cfg.supabaseAnonKey||!window.supabase)&&localStorage.getItem(`syncstudy_created:${roomId}`)==='1')isCreator=true; // this device originally created this P2P room — reclaim host on rejoin (e.g. after the tab was killed and reloaded)
+  app.isCreator=isCreator;localStorage.syncstudy_name=app.name;history.pushState({},'',basePath?`${basePath}/?room=${roomId}`:`/room/${roomId}`);
   if(app.name.trim().toUpperCase()==='ANSHU')app.roomHostName=app.name; // "host" = whoever is named Anshu, not whoever technically created the room
   $('#landing').classList.add('hidden');$('#room').classList.remove('hidden');$('#room-id').textContent=roomId;
   if(cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase){
@@ -115,6 +117,7 @@ function connectPeerRoom(isCreator){
   if(isCreator)startPeerHost();else startPeerClient();
 }
 function startPeerHost(){
+  localStorage.setItem(`syncstudy_created:${app.roomId}`,'1');
   setConnection(false,'Opening room');app.isHost=true;app.peer=new Peer(roomPeerId(),peerOptions());
   app.peer.on('open',()=>setConnection(true,'Live P2P'));
   app.peer.on('connection',acceptPeerConnection);
@@ -134,9 +137,9 @@ function startPeerHost(){
   });
 }
 function startPeerClient(){
-  setConnection(false,'Joining room');app.isHost=false;app.joinAttempts=0;app.peer=new Peer(undefined,peerOptions());
+  setConnection(false,'Joining room');app.isHost=false;app.joinAttempts=0;app.joinDeadline=Date.now()+5*60*1000;app.peer=new Peer(undefined,peerOptions());
   app.peer.on('open',()=>connectToHost());
-  app.peer.on('error',e=>{if(e.type==='peer-unavailable'&&app.joinAttempts<6)setConnection(false,'Retrying connection');else if(e.type==='peer-unavailable'){setConnection(false,'Room unavailable');toast('Room owner is offline or the room code is incorrect')}else setConnection(false,'P2P error')});
+  app.peer.on('error',e=>{if(e.type==='peer-unavailable'&&Date.now()<app.joinDeadline)setConnection(false,'Retrying connection');else if(e.type==='peer-unavailable'){setConnection(false,'Room unavailable');toast('Room owner is offline or the room code is incorrect')}else setConnection(false,'P2P error')});
 }
 function connectToHost(){
   if(app.hostConnection?.open || app.peer.destroyed || app.peer.disconnected)return;
@@ -144,7 +147,7 @@ function connectToHost(){
   app.joinAttempts++;const conn=app.peer.connect(roomPeerId(),{reliable:true});app.hostConnection=conn;wirePeerConnection(conn,false);
   setTimeout(()=>{
     if(conn!==app.hostConnection || conn.open)return;
-    if(app.joinAttempts<6)connectToHost();else setConnection(false,'Room unavailable');
+    if(Date.now()<app.joinDeadline)connectToHost();else setConnection(false,'Room unavailable');
   },8000);
 }
 function publishPresence(){
@@ -179,7 +182,7 @@ function wirePeerConnection(conn,hostSide){
   conn.lastSeen=Date.now();
   conn.on('open',()=>{if(!hostSide){if(conn!==app.hostConnection)return conn.close();app.joinAttempts=0;$('#sync-health').textContent='Waiting for shared video';setConnection(true,'Live P2P');conn.send({type:'hello',person:{name:app.name,user_id:uid}})}else{conn.send({type:'state',data:app.state});conn.send({type:'presence',people:[...app.people.values()]})}});
   conn.on('data',m=>handlePeerMessage(m,conn,hostSide));
-  conn.on('close',()=>{if(hostSide){removeGuest(conn)}else if(conn===app.hostConnection){app.people=new Map([[uid,{name:app.name,user_id:uid}]]);renderDemoPeople();setConnection(false,'Reconnecting');setTimeout(()=>{if(conn===app.hostConnection&&app.joinAttempts<6)connectToHost()},2000)}});
+  conn.on('close',()=>{if(hostSide){removeGuest(conn)}else if(conn===app.hostConnection){app.people=new Map([[uid,{name:app.name,user_id:uid}]]);renderDemoPeople();setConnection(false,'Reconnecting');setTimeout(()=>{if(conn===app.hostConnection&&Date.now()<app.joinDeadline)connectToHost()},2000)}});
 }
 function broadcastPeer(message,except=null){if(!app.isHost)return;app.connections.forEach(c=>{if(c!==except&&c.open)c.send(message)})}
 function handlePeerMessage(m,conn,hostSide){
@@ -389,17 +392,27 @@ async function copyLink(){
   try{await navigator.clipboard.writeText(location.href);toast('Invitation link copied')}
   catch{window.prompt('Copy this invitation link',location.href)}
 }
-$('#copy-link').onclick=copyLink;$('#copy-invite').onclick=copyLink;$('#leave-room').onclick=()=>{app.channel?.unsubscribe();app.peer?.destroy();location.href=`${basePath}/`};
+$('#copy-link').onclick=copyLink;$('#copy-invite').onclick=copyLink;$('#leave-room').onclick=()=>{app.leavingIntentionally=true;app.channel?.unsubscribe();app.peer?.destroy();location.href=`${basePath}/`};
 window.addEventListener('popstate',()=>location.reload());
 window.addEventListener('pagehide',event=>{
-  if(event.persisted || !app.demo || !app.peer)return;
+  // Only treat this as "really leaving" when the person used the Leave Room button. A phone
+  // backgrounding the tab (e.g. switching to WhatsApp) can also fire pagehide — that is NOT the
+  // host quitting, and must not broadcast host-left or tear down the room for everyone else.
+  if(!app.leavingIntentionally || event.persisted || !app.demo || !app.peer)return;
   if(app.isHost)broadcastPeer({type:'host-left'});
   else if(app.hostConnection?.open)app.hostConnection.send({type:'leave'});
   app.peer.destroy();
 });
-window.addEventListener('online',()=>{
-  if(!app.demo || app.isHost || !app.peer || app.hostConnection?.open)return;
-  app.joinAttempts=0;
+function resumeP2PConnection(){
+  if(!app.demo || !app.peer || app.leavingIntentionally)return;
+  if(app.isHost){
+    if(app.peer.disconnected)app.peer.reconnect(); // restore the host's signaling connection so new/returning guests can reach this room again
+    return;
+  }
+  if(app.hostConnection?.open)return;
+  app.joinAttempts=0;app.joinDeadline=Date.now()+5*60*1000; // give reconnecting up to 5 minutes before giving up
   if(app.peer.disconnected)app.peer.reconnect();else connectToHost();
-});
+}
+window.addEventListener('online',resumeP2PConnection);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resumeP2PConnection()});
 
