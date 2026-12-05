@@ -397,6 +397,13 @@ function scheduleBotReply(){
 }
 function checkHostDistraction(){
   const now=Date.now();
+  if(app.pauseUntil&&now<app.pauseUntil){app.hostMsgTimes=[];return} // told to wait — stay quiet
+  if(app.pauseUntil&&now>=app.pauseUntil){
+    // the 30-second pause just ended — nag immediately on this next message, no threshold needed
+    app.pauseUntil=null;app.hostMsgTimes=[];app.lastDistractionNag=now;
+    botSendSystemMessage('Boss, focus kariye ab.');
+    return;
+  }
   app.hostMsgTimes=(app.hostMsgTimes||[]).filter(t=>now-t<90000); // messages within the last 90 seconds
   app.hostMsgTimes.push(now);
   if(app.hostMsgTimes.length>=3&&(!app.lastDistractionNag||now-app.lastDistractionNag>60000)){
@@ -414,7 +421,13 @@ function handleBotWatch(m){
     }
     app.botHasReplied=false;app.botLastWaitingUser=null;
     if(app.name===app.roomHostName){ // only the host's own session drives these replies, so the bot doesn't post twice
-      if(/\bintensity\b/i.test(m.message))botSendSystemMessage(pickReply(INTENSITY_ACK_REPLIES));
+      const text=m.message||'';
+      if(/\bintensity\b/i.test(text)&&/\b(ruko|wait)\b/i.test(text)){
+        botSendSystemMessage('Okay boss, agar koi important baat hai toh main wait kar leti hoon.');
+        app.pauseUntil=Date.now()+30000;
+      }else if(/\bintensity\b/i.test(text)){
+        botSendSystemMessage(pickReply(INTENSITY_ACK_REPLIES));
+      }
       checkHostDistraction();
     }
     return; // host replied — stand down
