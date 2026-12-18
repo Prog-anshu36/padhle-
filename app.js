@@ -83,7 +83,8 @@ const pathRoom=new URLSearchParams(location.search).get('room')||location.pathna
 async function enter(roomId,isCreator=false){
   const name=$('#display-name').value.trim();if(!name)return toast('Add your display name first');if(!/^[A-Z0-9-]{4,16}$/.test(roomId))return toast('Enter a valid room code');
   app.name=name.slice(0,32);app.roomId=roomId;
-  if((!cfg.supabaseUrl||!cfg.supabaseAnonKey||!window.supabase)&&localStorage.getItem(`syncstudy_created:${roomId}`)==='1')isCreator=true; // this device originally created this P2P room — reclaim host on rejoin (e.g. after the tab was killed and reloaded)
+  app.autoReclaimed=false;
+  if((!cfg.supabaseUrl||!cfg.supabaseAnonKey||!window.supabase)&&!isCreator&&localStorage.getItem(`syncstudy_created:${roomId}`)==='1'){isCreator=true;app.autoReclaimed=true} // this device originally created this P2P room — try to reclaim host on rejoin, but fall back to joining normally if someone else already holds it (see startPeerHost error handling)
   app.isCreator=isCreator;localStorage.syncstudy_name=app.name;history.pushState({},'',basePath?`${basePath}/?room=${roomId}`:`/room/${roomId}`);
   if(app.name.trim().toUpperCase()==='ANSHU')app.roomHostName=app.name; // "host" = whoever is named Anshu, not whoever technically created the room
   $('#landing').classList.add('hidden');$('#room').classList.remove('hidden');$('#room-id').textContent=roomId;
@@ -128,6 +129,11 @@ function startPeerHost(){
       return;
     }
     app.peer.destroy();
+    if(app.autoReclaimed){
+      // someone else is already legitimately hosting this room right now — just join them as a normal participant instead of failing
+      startPeerClient();
+      return;
+    }
     app.roomId=null;
     $('#room').classList.add('hidden');
     $('#landing').classList.remove('hidden');
