@@ -14,6 +14,9 @@ function validFileSource(id){
   if(!isFileSource(id))return false;
   try{return ['https:','http:'].includes(new URL(fileUrl(id)).protocol)}catch{return false}
 }
+function isDriveSource(id){return typeof id==='string'&&id.startsWith('drive:')}
+function driveFileId(id){return id.slice(6)}
+function validDriveSource(id){return isDriveSource(id)&&/^[\w-]{10,80}$/.test(driveFileId(id))}
 function videoId(value){
   try{
     const u=new URL(value);
@@ -23,27 +26,34 @@ function videoId(value){
   }catch{}
   return /^[\w-]{11}$/.test(value)?value:null;
 }
-function playerReady(){return app.state&&isFileSource(app.state.video_id)?app.fileReady:app.ready}
-function pGetCurrentTime(){return app.mode==='file'?(app.videoEl.currentTime||0):(app.player?.getCurrentTime()||0)}
-function pGetDuration(){return app.mode==='file'?(app.videoEl.duration||0):(app.player?.getDuration()||0)}
-function pSeekTo(t){if(app.mode==='file'){app.videoEl.currentTime=Math.max(0,t)}else{app.player.seekTo(t,true)}}
-function pPlay(){app.mode==='file'?app.videoEl.play().catch(()=>{}):app.player.playVideo()}
-function pPause(){app.mode==='file'?app.videoEl.pause():app.player.pauseVideo()}
-function pIsPlaying(){return app.mode==='file'?(!app.videoEl.paused&&!app.videoEl.ended):app.player?.getPlayerState()===1}
-function pSetRate(r){app.mode==='file'?(app.videoEl.playbackRate=r):app.player.setPlaybackRate(r)}
-function pSetVolume(v){app.mode==='file'?(app.videoEl.volume=Math.max(0,Math.min(1,v/100))):app.player?.setVolume(v)}
-function pAvailableRates(){return app.mode==='file'?speedOptions:(app.player?.getAvailablePlaybackRates?.()||[1])}
+function playerReady(){if(app.state&&isDriveSource(app.state.video_id))return true;return app.state&&isFileSource(app.state.video_id)?app.fileReady:app.ready}
+function pGetCurrentTime(){if(app.mode==='drive')return 0;return app.mode==='file'?(app.videoEl.currentTime||0):(app.player?.getCurrentTime()||0)}
+function pGetDuration(){if(app.mode==='drive')return 0;return app.mode==='file'?(app.videoEl.duration||0):(app.player?.getDuration()||0)}
+function pSeekTo(t){if(app.mode==='drive')return;if(app.mode==='file'){app.videoEl.currentTime=Math.max(0,t)}else{app.player.seekTo(t,true)}}
+function pPlay(){if(app.mode==='drive')return;app.mode==='file'?app.videoEl.play().catch(()=>{}):app.player.playVideo()}
+function pPause(){if(app.mode==='drive')return;app.mode==='file'?app.videoEl.pause():app.player.pauseVideo()}
+function pIsPlaying(){if(app.mode==='drive')return false;return app.mode==='file'?(!app.videoEl.paused&&!app.videoEl.ended):app.player?.getPlayerState()===1}
+function pSetRate(r){if(app.mode==='drive')return;app.mode==='file'?(app.videoEl.playbackRate=r):app.player.setPlaybackRate(r)}
+function pSetVolume(v){if(app.mode==='drive')return;app.mode==='file'?(app.videoEl.volume=Math.max(0,Math.min(1,v/100))):app.player?.setVolume(v)}
+function pAvailableRates(){return app.mode==='drive'?[1]:(app.mode==='file'?speedOptions:(app.player?.getAvailablePlaybackRates?.()||[1]))}
 function loadVideo(s){
   const id=s.video_id;
-  if(isFileSource(id)){
-    app.mode='file';$('#player')?.classList.add('hidden');$('#file-player').classList.remove('hidden');
-    $('#quality').innerHTML='<option value="default">Auto</option>';$('#quality').disabled=true;
+  if(isDriveSource(id)){
+    app.mode='drive';$('#player')?.classList.add('hidden');$('#file-player').classList.add('hidden');$('#drive-player').classList.remove('hidden');
+    $('.controls')?.classList.add('disabled');$('#quality').innerHTML='<option value="default">Auto</option>';$('#quality').disabled=true;
+    const fid=driveFileId(id);
+    if(app.loadedDrive!==fid){app.loadedDrive=fid;$('#drive-player').src=`https://drive.google.com/file/d/${fid}/preview`}
+    $('#video-title').textContent='Shared movie (ad-free)';
+  }else if(isFileSource(id)){
+    app.mode='file';$('#player')?.classList.add('hidden');$('#drive-player')?.classList.add('hidden');$('#file-player').classList.remove('hidden');
+    $('.controls')?.classList.remove('disabled');$('#quality').innerHTML='<option value="default">Auto</option>';$('#quality').disabled=true;
     const url=fileUrl(id);
     if(app.videoEl.dataset.src!==url){app.videoEl.dataset.src=url;app.videoEl.src=url;app.videoEl.load();app.videoEl.currentTime=currentProjected(s)}
     const name=decodeURIComponent(url.split('/').pop()||'Shared video').split('?')[0];
     $('#video-title').textContent=name||'Shared video (ad-free)';
   }else{
-    app.mode='youtube';$('#file-player').classList.add('hidden');$('#player')?.classList.remove('hidden');$('#quality').disabled=false;
+    app.mode='youtube';$('#file-player').classList.add('hidden');$('#drive-player')?.classList.add('hidden');$('#player')?.classList.remove('hidden');
+    $('.controls')?.classList.remove('disabled');$('#quality').disabled=false;
     if(!app.player)return;
     if(app.loadedVideo!==id){
       app.loadedVideo=id;app.qualityInitialized=false;
@@ -111,9 +121,13 @@ async function connectSupabase(){
 
 function roomPeerId(){return `syncstudy-${app.roomId.toLowerCase().replace(/[^a-z0-9-]/g,'')}`}
 function peerOptions(){return{config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:openrelay.metered.ca:80'},{urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},{urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},{urls:'turns:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}]}}}
+const SPECIAL_ROOMS={DOOMSDAY:'drive:1HNrbsnu6E1czTeXfxgm4FoKVh9lCpsmh'};
 function connectPeerRoom(isCreator){
   app.demo=true;app.people=new Map([[uid,{name:app.name,user_id:uid,isHost:isCreator}]]);app.connections=new Map();
-  app.state=JSON.parse(localStorage.getItem(`syncstudy_state:${app.roomId}`)||'null')||baseState();applyState(app.state,true);renderDemoPeople();
+  app.state=JSON.parse(localStorage.getItem(`syncstudy_state:${app.roomId}`)||'null')||baseState();
+  const presetVideo=SPECIAL_ROOMS[app.roomId.toUpperCase()];
+  if(presetVideo&&!app.state.video_id){app.state.video_id=presetVideo;app.state.is_playing=true;localStorage.setItem(`syncstudy_state:${app.roomId}`,JSON.stringify(app.state))}
+  applyState(app.state,true);renderDemoPeople();
   if(!window.Peer){setConnection(false,'P2P unavailable');return toast('Realtime service could not load')}
   if(isCreator)startPeerHost();else startPeerClient();
 }
@@ -212,7 +226,7 @@ function handlePeerMessage(m,conn,hostSide){
   if(hostSide&&!conn.personId&&m.type!=='hello')return;
   if(hostSide&&m.type==='presence')return;
   if(m.type==='chat'&&(typeof m.data?.sender_name!=='string'||typeof m.data.message!=='string'||m.data.message.length>400||!/^[a-f0-9-]{36}$/i.test(m.data.id)))return;
-  if(m.type==='state'&&(m.data?.id!==app.roomId||typeof m.data.notes!=='string'||!Number.isFinite(m.data.current_time)||!speedOptions.includes(m.data.playback_speed)||!(m.data.video_id===null||validFileSource(m.data.video_id)||/^[\w-]{11}$/.test(m.data.video_id))))return;
+  if(m.type==='state'&&(m.data?.id!==app.roomId||typeof m.data.notes!=='string'||!Number.isFinite(m.data.current_time)||!speedOptions.includes(m.data.playback_speed)||!(m.data.video_id===null||validFileSource(m.data.video_id)||validDriveSource(m.data.video_id)||/^[\w-]{11}$/.test(m.data.video_id))))return;
   if(hostSide&&m.type==='hello'){
     if(conn.personId || m.person.user_id===uid)return;
     conn.personId=m.person.user_id;
@@ -246,6 +260,14 @@ async function updateState(patch,action){
 function receiveState(s){if(!s||s.event_id===app.lastEvent)return;if(app.state&&new Date(s.last_updated_at)<new Date(app.state.last_updated_at))return;app.state=s;applyState(s,true)}
 function applyState(s,remote){
   if(!s)return;app.applying=true;$('#speed').value=s.playback_speed;$('#notes').value=s.notes||'';renderTimer();
+  if(isDriveSource(s.video_id)){
+    $('#player-empty').classList.add('hidden');
+    loadVideo(s);
+    $('#play').textContent=s.is_playing?'❚❚':'▶';
+    $('#sync-health').textContent='◎ Loaded — each viewer controls their own playback';
+    app.applying=false;
+    return;
+  }
   if(!s.video_id || (!isFileSource(s.video_id)&&!app.ready)){
     $('#sync-health').textContent=s.video_id?'Waiting for YouTube…':'Waiting for shared video';
     app.applying=false;
