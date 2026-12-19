@@ -134,7 +134,7 @@ function connectPeerRoom(isCreator){
 function startPeerHost(){
   localStorage.setItem(`syncstudy_created:${app.roomId}`,'1');
   setConnection(false,'Opening room');app.isHost=true;app.peer=new Peer(roomPeerId(),peerOptions());
-  app.peer.on('open',()=>setConnection(true,'Live P2P'));
+  app.peer.on('open',()=>{app.becomingHost=false;app.promotionAttempts=0;setConnection(true,'Live P2P')});
   app.peer.on('connection',acceptPeerConnection);
   app.peer.on('error',e=>{
     if(e.type!=='unavailable-id'){
@@ -157,9 +157,29 @@ function startPeerHost(){
   });
 }
 function startPeerClient(){
-  setConnection(false,'Joining room');app.isHost=false;app.joinAttempts=0;app.joinDeadline=Date.now()+5*60*1000;app.peer=new Peer(undefined,peerOptions());
+  setConnection(false,'Joining room');app.isHost=false;app.joinAttempts=0;app.becomingHost=false;
+  // Before this tab has ever successfully connected to anyone, only wait briefly for an existing
+  // host before assuming nobody's there yet and becoming the host ourselves. Once we HAVE been
+  // connected before (e.g. the host briefly went offline), be much more patient (5 min) instead of
+  // risking two hosts fighting over a session already in progress.
+  app.joinDeadline=Date.now()+(app.hasEverConnected?5*60*1000:20000);
+  app.peer=new Peer(undefined,peerOptions());
   app.peer.on('open',()=>connectToHost());
-  app.peer.on('error',e=>{if(e.type==='peer-unavailable'&&Date.now()<app.joinDeadline)setConnection(false,'Retrying connection');else if(e.type==='peer-unavailable'){setConnection(false,'Room unavailable');toast('Room owner is offline or the room code is incorrect')}else setConnection(false,'P2P error')});
+  app.peer.on('error',e=>{
+    if(e.type!=='peer-unavailable'){setConnection(false,'P2P error');return}
+    if(Date.now()<app.joinDeadline){setConnection(false,'Retrying connection');return}
+    if(!app.hasEverConnected){becomeHostInstead();return}
+    setConnection(false,'Room unavailable');
+    toast('Room owner is offline or the room code is incorrect');
+  });
+}
+function becomeHostInstead(){
+  if(app.becomingHost)return;
+  app.promotionAttempts=(app.promotionAttempts||0)+1;
+  if(app.promotionAttempts>3){setConnection(false,'Room unavailable');toast('Could not connect to this room — please try again');return}
+  app.becomingHost=true;app.autoReclaimed=true; // if someone else grabs the host slot in the meantime, fall back to joining them instead of erroring out
+  if(app.peer&&!app.peer.destroyed)app.peer.destroy();
+  startPeerHost();
 }
 function connectToHost(){
   if(app.hostConnection?.open || app.peer.destroyed || app.peer.disconnected)return;
@@ -167,7 +187,9 @@ function connectToHost(){
   app.joinAttempts++;const conn=app.peer.connect(roomPeerId(),{reliable:true});app.hostConnection=conn;wirePeerConnection(conn,false);
   setTimeout(()=>{
     if(conn!==app.hostConnection || conn.open)return;
-    if(Date.now()<app.joinDeadline)connectToHost();else setConnection(false,'Room unavailable');
+    if(Date.now()<app.joinDeadline){connectToHost();return}
+    if(!app.hasEverConnected){becomeHostInstead();return}
+    setConnection(false,'Room unavailable');
   },8000);
 }
 function publishPresence(){
@@ -200,7 +222,7 @@ setInterval(()=>{
 },10000);
 function wirePeerConnection(conn,hostSide){
   conn.lastSeen=Date.now();
-  conn.on('open',()=>{if(!hostSide){if(conn!==app.hostConnection)return conn.close();app.joinAttempts=0;$('#sync-health').textContent='Waiting for shared video';setConnection(true,'Live P2P');conn.send({type:'hello',person:{name:app.name,user_id:uid}})}else{conn.send({type:'state',data:app.state});conn.send({type:'presence',people:[...app.people.values()]})}});
+  conn.on('open',()=>{if(!hostSide){if(conn!==app.hostConnection)return conn.close();app.joinAttempts=0;app.hasEverConnected=true;$('#sync-health').textContent='Waiting for shared video';setConnection(true,'Live P2P');conn.send({type:'hello',person:{name:app.name,user_id:uid}})}else{conn.send({type:'state',data:app.state});conn.send({type:'presence',people:[...app.people.values()]})}});
   conn.on('data',m=>handlePeerMessage(m,conn,hostSide));
   conn.on('close',()=>{if(hostSide){removeGuest(conn)}else if(conn===app.hostConnection){app.people=new Map([[uid,{name:app.name,user_id:uid}]]);renderDemoPeople();setConnection(false,'Reconnecting');setTimeout(()=>{if(conn===app.hostConnection&&Date.now()<app.joinDeadline)connectToHost()},2000)}});
 }
