@@ -134,14 +134,24 @@ function connectPeerRoom(isCreator){
 function startPeerHost(){
   localStorage.setItem(`syncstudy_created:${app.roomId}`,'1');
   setConnection(false,'Opening room');app.isHost=true;app.peer=new Peer(roomPeerId(),peerOptions());
-  app.peer.on('open',()=>{app.becomingHost=false;app.promotionAttempts=0;setConnection(true,'Live P2P')});
+  app.peer.on('open',()=>{app.becomingHost=false;app.promotionAttempts=0;app.hostOpenAttempts=0;setConnection(true,'Live P2P')});
   app.peer.on('connection',acceptPeerConnection);
   app.peer.on('error',e=>{
     if(e.type!=='unavailable-id'){
+      // Transient signaling hiccups (flaky mobile data, a broker reconnect, etc.) shouldn't
+      // permanently kill the room — retry a few times before actually giving up.
+      app.hostOpenAttempts=(app.hostOpenAttempts||0)+1;
+      if(app.hostOpenAttempts<=5){
+        setConnection(false,'Retrying connection');
+        if(!app.peer.destroyed)app.peer.destroy();
+        setTimeout(()=>{if(!app.leavingIntentionally)startPeerHost()},2000);
+        return;
+      }
       setConnection(false,'P2P error');
       toast('Could not open the realtime room');
       return;
     }
+    app.hostOpenAttempts=0;
     app.peer.destroy();
     if(app.autoReclaimed){
       // someone else is already legitimately hosting this room right now — just join them as a normal participant instead of failing
@@ -164,9 +174,21 @@ function startPeerClient(){
   // risking two hosts fighting over a session already in progress.
   app.joinDeadline=Date.now()+(app.hasEverConnected?5*60*1000:20000);
   app.peer=new Peer(undefined,peerOptions());
-  app.peer.on('open',()=>connectToHost());
+  app.peer.on('open',()=>{app.clientOpenAttempts=0;connectToHost()});
   app.peer.on('error',e=>{
-    if(e.type!=='peer-unavailable'){setConnection(false,'P2P error');return}
+    if(e.type!=='peer-unavailable'){
+      // A signaling-level error (not "no such host") — most likely a flaky mobile connection.
+      // Retry opening a fresh peer a few times instead of leaving the user stuck forever.
+      app.clientOpenAttempts=(app.clientOpenAttempts||0)+1;
+      if(app.clientOpenAttempts<=5 && Date.now()<app.joinDeadline+5*60*1000){
+        setConnection(false,'Retrying connection');
+        if(!app.peer.destroyed)app.peer.destroy();
+        setTimeout(()=>{if(!app.leavingIntentionally)startPeerClient()},2000);
+        return;
+      }
+      setConnection(false,'P2P error');
+      return;
+    }
     if(Date.now()<app.joinDeadline){setConnection(false,'Retrying connection');return}
     if(!app.hasEverConnected){becomeHostInstead();return}
     setConnection(false,'Room unavailable');
@@ -210,6 +232,10 @@ function acceptPeerConnection(conn){
   wirePeerConnection(conn,true);
 }
 setInterval(()=>{
+  // Mobile browsers often silently drop the signaling socket (flaky data, OS throttling a
+  // backgrounded tab) without ever firing an 'online' or 'visibilitychange' event, so relying on
+  // those alone left people stuck on "Retrying connection" forever. Poll for that here too.
+  if(app.demo && app.peer && !app.peer.destroyed && app.peer.disconnected && !app.leavingIntentionally)resumeP2PConnection();
   if(!app.isHost && app.hostConnection?.open && Date.now()-app.hostConnection.lastSeen>45000){
     app.hostConnection.close();
     return;
