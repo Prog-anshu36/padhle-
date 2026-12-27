@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Padhle Admin</title>
+<style>
+  :root{--bg:#0b0c14;--panel:#141626;--line:#242745;--text:#e9e9f5;--muted:#8d90b3;--accent:#7767ff;--good:#31d17a}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(--text);padding:20px}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+  .gate{max-width:360px;margin:15vh auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;text-align:center}
+  .gate input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0e0f1c;color:var(--text);margin:12px 0;font-size:15px}
+  .gate button,.refresh{background:var(--accent);color:#fff;border:none;padding:10px 16px;border-radius:8px;font-weight:600;cursor:pointer;font-size:14px}
+  .hidden{display:none !important}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:24px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .stat .num{font-size:26px;font-weight:700}
+  .stat .label{color:var(--muted);font-size:12px;margin-top:2px}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px;margin-bottom:24px}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+  tr:last-child td{border-bottom:none}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600}
+  .pill.live{background:rgba(49,209,122,.15);color:var(--good)}
+  .pill.idle{background:rgba(141,144,179,.15);color:var(--muted)}
+  .top-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+  .empty{color:var(--muted);padding:16px;text-align:center}
+  a{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+
+  <div id="gate" class="gate">
+    <h1>Padhle Admin</h1>
+    <div class="sub">Enter the admin password to view activity</div>
+    <input id="pw" type="password" placeholder="Password" />
+    <button onclick="tryUnlock()">Unlock</button>
+    <div id="gate-error" class="sub" style="color:#e76f9c"></div>
+  </div>
+
+  <div id="dash" class="hidden">
+    <div class="top-row">
+      <div>
+        <h1>Padhle Admin</h1>
+        <div class="sub">Room activity &amp; usage — no chat content is shown here</div>
+      </div>
+      <button class="refresh" onclick="loadAll()">Refresh</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="num" id="stat-rooms">—</div><div class="label">Total rooms</div></div>
+      <div class="stat"><div class="num" id="stat-live">—</div><div class="label">Active now (last 60s)</div></div>
+      <div class="stat"><div class="num" id="stat-people">—</div><div class="label">People online now</div></div>
+      <div class="stat"><div class="num" id="stat-videos">—</div><div class="label">Videos loaded (total)</div></div>
+    </div>
+
+    <h3>Rooms</h3>
+    <table>
+      <thead><tr><th>Room</th><th>Status</th><th>Created</th><th>People now</th><th>Currently watching</th></tr></thead>
+      <tbody id="rooms-body"></tbody>
+    </table>
+
+    <h3>Recent videos loaded</h3>
+    <table>
+      <thead><tr><th>Room</th><th>Video</th><th>Started by</th><th>When</th></tr></thead>
+      <tbody id="history-body"></tbody>
+    </table>
+  </div>
+
+<script src="./config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const cfg = window.SYNCSTUDY_CONFIG || {};
+let sb = null;
+
+// This is a soft gate only — it keeps casual visitors out, not a determined attacker, since the
+// anon key itself is already public (shipped to every browser that loads the site). Don't rely on
+// this for anything truly sensitive.
+const ADMIN_PASSWORD = "anshu-admin-2026";
+
+function tryUnlock(){
+  const val = document.getElementById('pw').value;
+  if(val !== ADMIN_PASSWORD){
+    document.getElementById('gate-error').textContent = 'Wrong password';
+    return;
+  }
+  sessionStorage.setItem('padhle_admin_ok','1');
+  showDash();
+}
+function showDash(){
+  document.getElementById('gate').classList.add('hidden');
+  document.getElementById('dash').classList.remove('hidden');
+  if(!cfg.supabaseUrl || !cfg.supabaseAnonKey){
+    document.getElementById('rooms-body').innerHTML = '<tr><td colspan="5" class="empty">Supabase is not configured in config.js</td></tr>';
+    return;
+  }
+  sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {auth:{persistSession:false}});
+  loadAll();
+  setInterval(loadAll, 15000);
+}
+function timeAgo(iso){
+  if(!iso)return '—';
+  const s = Math.floor((Date.now()-new Date(iso).getTime())/1000);
+  if(s<60)return s+'s ago';
+  if(s<3600)return Math.floor(s/60)+'m ago';
+  if(s<86400)return Math.floor(s/3600)+'h ago';
+  return Math.floor(s/86400)+'d ago';
+}
+function escapeHtml(v){const d=document.createElement('div');d.textContent=v==null?'':String(v);return d.innerHTML}
+function videoLabel(id){
+  if(!id)return '—';
+  if(id.startsWith('drive:'))return 'Shared movie (Drive)';
+  if(id.startsWith('file:')){try{return decodeURIComponent(id.slice(5).split('/').pop()||'').split('?')[0]||'Video file'}catch{return 'Video file'}}
+  return 'YouTube: '+id;
+}
+async function loadAll(){
+  const [{data:rooms,error:e1},{data:participants,error:e2},{data:history,error:e3}] = await Promise.all([
+    sb.from('rooms').select('*').order('created_at',{ascending:false}).limit(100),
+    sb.from('participants').select('*'),
+    sb.from('watch_history').select('*').order('started_at',{ascending:false}).limit(50)
+  ]);
+  if(e1||e2||e3){console.error(e1,e2,e3);return}
+
+  const now = Date.now();
+  const liveParticipants = participants.filter(p => now - new Date(p.last_seen_at).getTime() < 60000);
+  const byRoom = {};
+  liveParticipants.forEach(p => { (byRoom[p.room_id] ||= []).push(p) });
+
+  const liveRoomIds = new Set(Object.keys(byRoom).filter(r => byRoom[r].length>0));
+
+  document.getElementById('stat-rooms').textContent = rooms.length;
+  document.getElementById('stat-live').textContent = liveRoomIds.size;
+  document.getElementById('stat-people').textContent = liveParticipants.length;
+  document.getElementById('stat-videos').textContent = history.length < 50 ? history.length : '50+';
+
+  document.getElementById('rooms-body').innerHTML = rooms.length ? rooms.map(r => {
+    const live = byRoom[r.id]?.length > 0;
+    return `<tr>
+      <td><strong>${escapeHtml(r.id)}</strong></td>
+      <td><span class="pill ${live?'live':'idle'}">${live?'Live':'Idle'}</span></td>
+      <td>${escapeHtml(timeAgo(r.created_at))}</td>
+      <td>${byRoom[r.id]?.length || 0}${byRoom[r.id]?.length ? ' — '+byRoom[r.id].map(p=>escapeHtml(p.name)).join(', ') : ''}</td>
+      <td>${escapeHtml(videoLabel(r.video_id))}</td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="5" class="empty">No rooms yet</td></tr>';
+
+  document.getElementById('history-body').innerHTML = history.length ? history.map(h => `<tr>
+      <td><strong>${escapeHtml(h.room_id)}</strong></td>
+      <td>${escapeHtml(h.video_title || videoLabel(h.video_id))}</td>
+      <td>${escapeHtml(h.started_by || '—')}</td>
+      <td>${escapeHtml(timeAgo(h.started_at))}</td>
+    </tr>`).join('') : '<tr><td colspan="4" class="empty">No videos loaded yet</td></tr>';
+}
+
+if(sessionStorage.getItem('padhle_admin_ok')==='1') showDash();
+document.getElementById('pw').addEventListener('keydown', e=>{if(e.key==='Enter')tryUnlock()});
+</script>
+</body>
+</html>

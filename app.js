@@ -116,7 +116,23 @@ async function connectSupabase(){
     .on('broadcast',{event:'chat'},({payload})=>renderMessage(payload))
     .on('broadcast',{event:'bookmark'},()=>loadBookmarks())
     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:`id=eq.${app.roomId}`},p=>receiveState(p.new))
-    .subscribe(async status=>{if(status==='SUBSCRIBED'){setConnection(true);await app.channel.track({name:app.name,user_id:uid,online_at:new Date().toISOString(),isHost:app.isCreator});loadMessages();loadBookmarks()}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')setConnection(false)});
+    .subscribe(async status=>{if(status==='SUBSCRIBED'){setConnection(true);await app.channel.track({name:app.name,user_id:uid,online_at:new Date().toISOString(),isHost:app.isCreator});loadMessages();loadBookmarks();trackParticipant()}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')setConnection(false)});
+  clearInterval(app.participantHeartbeat);
+  app.participantHeartbeat=setInterval(trackParticipant,20000);
+}
+function trackParticipant(){
+  if(!app.sb||!app.roomId)return;
+  app.sb.from('participants').upsert({room_id:app.roomId,user_id:uid,name:app.name,last_seen_at:new Date().toISOString()},{onConflict:'room_id,user_id'}).then(({error})=>{if(error)console.error(error)});
+}
+function videoLabel(id){
+  if(!id)return null;
+  if(isDriveSource(id))return 'Shared movie (Drive)';
+  if(isFileSource(id)){try{return decodeURIComponent(fileUrl(id).split('/').pop()||'').split('?')[0]||'Shared video file'}catch{return 'Shared video file'}}
+  return `YouTube: ${id}`;
+}
+function logWatchHistory(videoId_){
+  if(!app.sb||!app.roomId||!videoId_)return;
+  app.sb.from('watch_history').insert({room_id:app.roomId,video_id:videoId_,video_title:videoLabel(videoId_),started_by:app.name}).then(({error})=>{if(error)console.error(error)});
 }
 
 function roomPeerId(){return `syncstudy-${app.roomId.toLowerCase().replace(/[^a-z0-9-]/g,'')}`}
@@ -299,11 +315,13 @@ function renderPeople(people){$('#participant-count').textContent=people.length;
 function escapeHtml(v){const d=document.createElement('div');d.textContent=v;return d.innerHTML}
 
 async function updateState(patch,action){
+  const previousVideo=app.state?.video_id;
   const next={...(app.state||baseState()),current_time:currentProjected(app.state),...patch,last_action:action,last_actor_id:uid,last_updated_at:new Date().toISOString(),event_id:crypto.randomUUID()};
   app.state=next;app.lastEvent=next.event_id;
   if(app.demo){localStorage.setItem(`syncstudy_state:${app.roomId}`,JSON.stringify(next));if(app.isHost)broadcastPeer({type:'state',data:next});else if(app.hostConnection?.open)app.hostConnection.send({type:'state',data:next});applyState(next,false);return}
   const {data,error}=await app.sb.rpc('update_room_state',{p_room_id:app.roomId,p_event_id:next.event_id,p_actor_id:uid,p_video_id:next.video_id,p_current_time:next.current_time,p_playback_speed:next.playback_speed,p_is_playing:next.is_playing,p_last_action:action,p_notes:next.notes,p_timer_end_at:next.timer_end_at,p_timer_duration:next.timer_duration});
   if(error)return toast('Sync update failed');app.state=data;app.channel.send({type:'broadcast',event:'state',payload:data});applyState(data,false);
+  if(data.video_id && data.video_id!==previousVideo)logWatchHistory(data.video_id);
 }
 function receiveState(s){if(!s||s.event_id===app.lastEvent)return;if(app.state&&new Date(s.last_updated_at)<new Date(app.state.last_updated_at))return;app.state=s;applyState(s,true)}
 function applyState(s,remote){
