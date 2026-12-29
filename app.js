@@ -375,6 +375,17 @@ function driftCheck(){if(!playerReady()||!pGetDuration()||app.autoplayBlocked||!
 
 $('#play').onclick=()=>{if(!playerReady()||!app.state?.video_id)return toast('Load a video first');if(app.autoplayBlocked){app.autoplayBlocked=false;pSeekTo(currentProjected(app.state));pPlay();return}pIsPlaying()?pPause():pPlay()};
 $('#rewind').onclick=()=>seekBy(-10);$('#forward').onclick=()=>seekBy(10);function seekBy(n){if(!playerReady())return;const t=Math.max(0,pGetCurrentTime()+n);app.suppressUntil=Date.now()+500;pSeekTo(t);updateState({current_time:t},'seek')}
+document.addEventListener('keydown',e=>{
+  const tag=(document.activeElement?.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='textarea'||document.activeElement?.isContentEditable)return; // don't hijack typing in chat/notes/room-code fields
+  if($('#room')?.classList.contains('hidden'))return; // only act while actually in a room
+  if(!playerReady()||!app.state?.video_id)return;
+  if(e.code==='Space'){e.preventDefault();$('#play').click();}
+  else if(e.code==='ArrowLeft'){e.preventDefault();seekBy(-10);}
+  else if(e.code==='ArrowRight'){e.preventDefault();seekBy(10);}
+  else if(e.code==='ArrowUp'){e.preventDefault();pSetVolume(Math.min(100,(app.mode==='file'?app.videoEl.volume*100:(app.player?.getVolume?.()||50))+10));}
+  else if(e.code==='ArrowDown'){e.preventDefault();pSetVolume(Math.max(0,(app.mode==='file'?app.videoEl.volume*100:(app.player?.getVolume?.()||50))-10));}
+});
 $('#seek').onchange=e=>{if(!playerReady())return;const t=(+e.target.value/1000)*(pGetDuration()||0);app.suppressUntil=Date.now()+500;pSeekTo(t);updateState({current_time:t},'seek')};
 $('#speed').onchange=e=>{if(!playerReady())return;const wanted=+e.target.value,rates=pAvailableRates();const nearest=rates.reduce((a,b)=>Math.abs(b-wanted)<Math.abs(a-wanted)?b:a,rates[0]);if(nearest!==wanted)toast(`${wanted}x is not supported for this video; using ${nearest}x`);pSetRate(nearest);updateState({current_time:pGetCurrentTime(),playback_speed:nearest},'speed')};
 $('#quality').onchange=e=>{if(!app.ready||app.mode!=='youtube')return;const wanted=e.target.value;app.preferredQuality=wanted;app.player.setPlaybackQuality?.(wanted);setTimeout(()=>{const actual=app.player.getPlaybackQuality?.()||'default';if(actual!=='default')e.target.value=actual},500)};
