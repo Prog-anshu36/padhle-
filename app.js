@@ -387,7 +387,21 @@ document.addEventListener('keydown',e=>{
   else if(e.code==='ArrowDown'){e.preventDefault();pSetVolume(Math.max(0,(app.mode==='file'?app.videoEl.volume*100:(app.player?.getVolume?.()||50))-10));}
 });
 $('#seek').onchange=e=>{if(!playerReady())return;const t=(+e.target.value/1000)*(pGetDuration()||0);app.suppressUntil=Date.now()+500;pSeekTo(t);updateState({current_time:t},'seek')};
-$('#speed').onchange=e=>{if(!playerReady())return;const wanted=+e.target.value,rates=pAvailableRates();const nearest=rates.reduce((a,b)=>Math.abs(b-wanted)<Math.abs(a-wanted)?b:a,rates[0]);if(nearest!==wanted)toast(`${wanted}x is not supported for this video; using ${nearest}x`);pSetRate(nearest);updateState({current_time:pGetCurrentTime(),playback_speed:nearest},'speed')};
+$('#speed').onchange=e=>{
+  if(!playerReady())return;
+  const wanted=+e.target.value;
+  if(app.mode==='youtube'){
+    // YouTube's player.getAvailablePlaybackRates() often advertises a max of 2x even though the
+    // player itself will actually honor higher rates — so for YouTube, always request the exact
+    // rate picked instead of silently snapping down to whatever that list reports.
+    pSetRate(wanted);
+    updateState({current_time:pGetCurrentTime(),playback_speed:wanted},'speed');
+    return;
+  }
+  const rates=pAvailableRates();const nearest=rates.reduce((a,b)=>Math.abs(b-wanted)<Math.abs(a-wanted)?b:a,rates[0]);
+  if(nearest!==wanted)toast(`${wanted}x is not supported for this video; using ${nearest}x`);
+  pSetRate(nearest);updateState({current_time:pGetCurrentTime(),playback_speed:nearest},'speed');
+};
 $('#quality').onchange=e=>{if(!app.ready||app.mode!=='youtube')return;const wanted=e.target.value;app.preferredQuality=wanted;app.player.setPlaybackQuality?.(wanted);setTimeout(()=>{const actual=app.player.getPlaybackQuality?.()||'default';if(actual!=='default')e.target.value=actual},500)};
 $('#volume').oninput=e=>pSetVolume(+e.target.value);$('#fullscreen').onclick=()=>$('.video-frame').requestFullscreen?.();
 $('#landscape').onclick=async()=>{try{await $('.video-frame').requestFullscreen?.();await screen.orientation?.lock?.('landscape');toast('Landscape mode enabled')}catch{toast('Rotate your phone to landscape; orientation lock is not supported here')}};
