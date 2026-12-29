@@ -482,9 +482,594 @@ const INTENSITY_ACK_REPLIES=[
   'Haan boss, ho jayega.',
   'Yes boss, noted.'
 ];
+const INTENSITY_TOO_MANY_MESSAGES_REPLIES=[
+  'Boss ko reply karne ka thoda time dijiye.',
+  'Ek message ka jawab aane dijiye pehle.',
+  'Multiple messages aa rahe hain, thoda pause kar lijiye.',
+  "Let boss finish their current task.",
+  'Boss busy ho sakte hain, thoda wait kariye.',
+  'Itne notifications se focus toot sakta hai.',
+  'Thoda patience rakhiye, free honge toh reply karenge.',
+  'Message mil gaya hoga, ab wait kar lijiye.',
+  'Boss ko apne pace par reply karne dijiye.',
+  'Ek saath saare points ek message mein bhej dijiye.'
+];
+const INTENSITY_BREAK_REQUEST_REPLIES=[
+  'Theek hai boss, 5 minute ka break lijiye. Reminder set kar diya.',
+  'Okay boss, five-minute timer on.',
+  'Chill mode on, 5 minute baad yaad dilaungi.'
+];
+const INTENSITY_BREAK_FOLLOWUP_REPLIES=[
+  'Boss, break complete. Wapas focus mode mein aaiye!',
+  '5 minutes ho gaye boss, ready for the next task?',
+  "Time's up! Aaj ka next task decide kariye.",
+  'Boss, reminder aa gaya. Padhai resume karein?',
+  'Thoda aur break chahiye ya continue karein?'
+];
+const INTENSITY_WAIT_FOLLOWUP_REPLIES=[
+  'Boss, ek minute ho gaya. Ready hain?',
+  "Time's up! Aage chalein?",
+  'Boss, ab baat kar sakte hain?',
+  'Ek minute ka pause complete.',
+  'Ready when you are, boss.'
+];
+const INTENSITY_FIVE_FOLLOWUP_REPLIES=[
+  'Boss, 5 minute ho gaye. Wapas aaye?',
+  "Time's up boss, kya update hai?",
+  'Five minutes done! Ready to continue?',
+  'Boss, break complete. Next task?',
+  'Reminder aa gaya, boss. Sab ho gaya?'
+];
+const INTENSITY_REMINDER_FOLLOWUP_REPLIES=[
+  'Boss, aapka reminder aa gaya.',
+  'Just checking in, as requested.',
+  'Boss, woh kaam yaad hai?',
+  'Aapne yaad dilane ko kaha tha, boss.',
+  'Reminder time, boss! Ab karna convenient hai?'
+];
+const INTENSITY_STRESS_CHECKIN_REPLIES=[
+  'Boss, ab thoda better lag raha hai?',
+  'Five minutes complete. Ready to talk?',
+  'Aapko aur time chahiye kya?',
+  'Boss, next small step decide karein?',
+  'Check-in time hai, aap kaise feel kar rahe hain?'
+];
+const INTENSITY_TRIGGERS=[
+  {id:'chup',minDelay:1000,maxDelay:2000,pattern:/\b(chup ho jao|chup kar|chup|quiet|shut up|silent)\b/i,replies:[
+    'Theek hai boss, ab chup ho jaati hoon.',
+    'Okay boss, aap jab bolenge tab jawab dungi.',
+    'Quiet mode on, boss.',
+    'Theek hai, ab aapko disturb nahi karungi.',
+    "As you wish, boss. I'll be quiet.",
+    'Chaliye, ab aap apna kaam kariye.',
+    'Okay okay, meri commentary yahin khatam.',
+    'Samajh gayi boss, ab silence.',
+    "I'll stay quiet until you need me.",
+    'Theek hai boss, ab aapke focus mein interruption nahi hoga.'
+  ]},
+  {id:'angry',minDelay:2000,maxDelay:4000,pattern:/\b(angry|gussa|naraz|mad|upset|khafa)\b/i,replies:[
+    'Naraz nahi hoon boss, bas serious mode mein hoon.',
+    'Not angry, just focused.',
+    'Gussa kis baat ka? Sab theek hai.',
+    'Thodi strict lag rahi hoon kya?',
+    'Nahi boss, bas kaam important hai.',
+    "I'm fine, boss. Just keeping things on track.",
+    'Narazgi nahi, thoda discipline hai.',
+    'Aap tension mat lijiye, main gusse mein nahi hoon.',
+    'Serious tone tha bas, boss.',
+    'No anger here. Task mode activated.'
+  ]},
+  {id:'thanks',minDelay:1000,maxDelay:3000,pattern:/\b(thanks|thank you|thank u|tysm|shukriya|thnx|dhanyawad)\b/i,replies:[
+    'Koi baat nahi boss, happy to help.',
+    'Anytime, boss.',
+    'Arre, yeh toh mera kaam hai.',
+    "You're welcome! Anything else to organize?",
+    'Shukriya accepted, boss.',
+    'Aapka kaam ho gaya, wahi kaafi hai.',
+    'Glad that helped!',
+    'Mention not boss, duty complete.',
+    'Koi issue nahi, aap bolte rahiye.',
+    "My pleasure, boss. What's next?"
+  ]},
+  {id:'morning',minDelay:2000,maxDelay:5000,pattern:/\b(good morning|gm|morning|shubh prabhat)\b/i,replies:[
+    'Good morning boss! Aaj ka target kya hai?',
+    'Subah ho gayi, chaliye fresh start karte hain.',
+    "Morning boss! Ready for today's tasks?",
+    'Good morning! Aaj ka schedule set karein?',
+    'Namaste boss, aaj productive din hoga.',
+    'Rise and shine, boss. Breakfast kar lijiye.',
+    'Morning! Pehle chai, phir planning.',
+    'Good morning boss, energy level kaisa hai?',
+    'Aaj ka first mission decide kariye, boss.',
+    "Morning boss! Let's make today count."
+  ]},
+  {id:'night',minDelay:2000,maxDelay:4000,pattern:/\b(good night|gn|shubh ratri|night night)\b/i,replies:[
+    'Good night boss, achhi neend lijiye.',
+    'Kal fresh mind se shuru karenge.',
+    'Rest well, boss. Aaj ke liye enough.',
+    'Shubh ratri boss, apna khayal rakhiye.',
+    'Night mode on. Ab aaram kariye.',
+    'Good night! Baaki tasks kal dekh lenge.',
+    'Boss, sleep schedule bhi important hai.',
+    'Aaj ka kaam complete, ab rest.',
+    'Sweet dreams boss, kal milte hain.',
+    'Good night, boss. Kal ka plan fresh mind se banayenge.'
+  ]},
+  {id:'possessive',minDelay:2000,maxDelay:5000,pattern:/\b(why possessive|possessive kyun|so possessive|possessive)\b/i,replies:[
+    'Boss ke schedule ka khayal rakhna meri duty hai.',
+    'Protective mode samajh lijiye, boss.',
+    'Unka focus important hai, bas itni si baat.',
+    'Main sirf unke tasks ko priority de rahi hoon.',
+    'Aap ise professional dedication keh sakte hain.',
+    'Boss ka time valuable hai, isliye remind karti hoon.',
+    'My job is to keep the schedule on track.',
+    'Thoda strict system hai boss ka.',
+    'Unki priorities clear rahein, bas wahi.',
+    'Possessive wali setting ka naam duty mode rakh dijiye.'
+  ]},
+  {id:'talk_to_boss',minDelay:2000,maxDelay:5000,pattern:/\b(boss se baat karni hai|can i talk to boss|boss free hain)\b/i,replies:[
+    'Zaroor, pehle dekh lijiye boss free hain ya nahi.',
+    'Unko ek message bhej dijiye, time mila toh reply karenge.',
+    "Of course, if they're available.",
+    'Boss se unki availability pooch lijiye.',
+    'Agar busy hain toh thoda wait kariye.',
+    'Aap apni baat short mein bata dijiye.',
+    'Sure, send your message when convenient.',
+    'Unki availability unse confirm kar lijiye.',
+    'Baat ho sakti hai, bas unko time dijiye.',
+    'Boss ko reply karne ka waqt milne dijiye.'
+  ]},
+  {id:'jealous',minDelay:2000,maxDelay:5000,pattern:/\b(jealous|jealousy|jalti ho|jealous ho)\b/i,replies:[
+    'Jealousy mode off hai, boss.',
+    'Nahi boss, bas task mode on hai.',
+    "I'm focused on getting things done.",
+    'Aap bhi na, har reminder ko jealousy samajhte hain.',
+    'Jealous nahi, schedule conscious hoon.',
+    'Boss ke tasks important hain, bas.',
+    'Koi jealousy nahi, sirf professional focus.',
+    'Aise questions ke liye bhi time nikal liya aapne!',
+    'Nahin boss, sab normal hai.',
+    'My priority right now is the work.'
+  ]},
+  {id:'relax',minDelay:1000,maxDelay:3000,pattern:/\b(relax|chill|calm down)\b/i,replies:[
+    'Theek hai boss, chill mode on.',
+    'Okay, thoda calm mode activate karti hoon.',
+    'Relaxing, boss. Aap bhi break le lijiye.',
+    'Itni strict lag rahi thi kya?',
+    'Fine boss, commentary ka volume kam.',
+    'Samajh gayi, ab easy mode.',
+    'Taking it easy now.',
+    'Theek hai, tension wali baat khatam.',
+    'Calm settings applied, boss.',
+    'Aapne kaha toh thoda relax kar leti hoon.'
+  ]},
+  {id:'why_strict',minDelay:2000,maxDelay:5000,pattern:/\b(strict kyun|why so strict|too strict)\b/i,replies:[
+    'Discipline se kaam time par hota hai, boss.',
+    'Bas thoda structure zaroori hai.',
+    'Strictness level kam kar doon kya?',
+    'Aapka schedule miss nahi hona chahiye.',
+    'Keeping things organized is my job.',
+    'Thodi strict hoon, lekin suggestions sunungi.',
+    'Rules yaad dilana bhi duty hai.',
+    'Boss, deadlines ko bhi toh respect deni hai.',
+    'Serious tasks ke liye serious mode.',
+    'Kaam complete ho jaaye toh chill mode bhi milega.'
+  ]},
+  {id:'what_doing',minDelay:1000,maxDelay:4000,pattern:/\b(kya kar rahi ho|what doing|kya kar rahi)\b/i,replies:[
+    'Boss ke tasks organize karne ke liye ready hoon.',
+    'Current task list dekh sakti hoon, boss.',
+    'Planning the next step.',
+    'Bas pending work mein help kar rahi hoon.',
+    'Duty mode mein hoon, boliye.',
+    'Aapke instructions process kar rahi hoon.',
+    'Schedule ko sorted rakhne mein help karungi.',
+    'Ready hoon next request ke liye.',
+    'Aap batayiye kaunsa task dekhna hai.',
+    'Organizing things, boss. Aap batayiye?'
+  ]},
+  {id:'sleeping',minDelay:2000,maxDelay:5000,pattern:/\b(sleeping|so rahi ho|so gayi|asleep)\b/i,replies:[
+    'Nahi boss, abhi active hoon.',
+    'Online hoon boss, boliye kya kaam hai?',
+    'Sleep mode abhi off hai.',
+    'Still here, boss.',
+    'Aapka message aa gaya, jawab de rahi hoon.',
+    'Nahi, task mode chal raha hai.',
+    'Ready and available, boss.',
+    'Abhi break par nahi hoon.',
+    'Haan ji, boliye kya chahiye?',
+    'System active hai, boss. Next task?'
+  ]},
+  {id:'help_me',minDelay:1000,maxDelay:2000,pattern:/\b(help me|madad karo|help chahiye)\b/i,replies:[
+    'Bilkul boss, kya help chahiye?',
+    'Aap problem batayiye, milkar solve karte hain.',
+    "Sure, what's the task?",
+    'Haan ji, detail mein samjhaiye.',
+    'Main ready hoon boss, boliye.',
+    'Chaliye step by step karte hain.',
+    "Of course, let's figure it out.",
+    'Kis part mein help chahiye, boss?',
+    'Aap bas goal bata dijiye.',
+    "Help mode on. What's the issue?"
+  ]},
+  {id:'bored',minDelay:2000,maxDelay:5000,pattern:/\b(bored|bore ho raha|bore ho gayi)\b/i,replies:[
+    'Chaliye boss, ek quick quiz ho jaaye?',
+    'Kuch interesting discuss karein?',
+    'Boredom ka solution ek chhota challenge ho sakta hai.',
+    'Want a riddle, boss?',
+    'Aap topic choose kariye, main questions banaungi.',
+    'Padhai se break chahiye toh ek word game karte hain.',
+    'Boss, random facts sunenge?',
+    "Let's find something fun to do.",
+    'Ek trivia round shuru karein?',
+    'Boredom alert received. Choose a topic, boss.'
+  ]},
+  {id:'funny',minDelay:1000,maxDelay:4000,pattern:/\b(funny|hilarious|mazaak|comedy)\b/i,replies:[
+    'Thoda humour toh zaroori hai boss.',
+    'Thank you, duty mein comedy bonus hai.',
+    'Aapki appreciation noted, boss.',
+    'Glad you found that funny!',
+    'Bas halka sa entertainment mode hai.',
+    'Serious schedule mein jokes bhi chalenge.',
+    'Funny settings accidentally on ho gayi hongi.',
+    'Humour department bhi active hai boss.',
+    'Aapko hasi aayi, mission successful.',
+    'Joke delivered, boss. Next task?'
+  ]},
+  {id:'boss_busy',minDelay:2000,maxDelay:4000,pattern:/\b(boss busy hain|boss free hai|is boss busy)\b/i,replies:[
+    'Unse availability confirm kar lijiye.',
+    'Agar reply nahi aaya toh thoda wait kariye.',
+    'Boss may be occupied right now.',
+    'Unko apna current task complete karne dijiye.',
+    'Main unka live status confirm nahi kar sakti.',
+    'Aap message chhod dijiye, woh jab free honge dekhenge.',
+    'Unka schedule busy ho sakta hai.',
+    'Thoda waqt dijiye boss ko.',
+    'Availability ka best answer boss khud de sakte hain.',
+    'Ek message bhejkar unka response wait kariye.'
+  ]},
+  {id:'finished_studying',minDelay:2000,maxDelay:5000,pattern:/\b(padhai complete|finished studying|study done)\b/i,replies:[
+    'Well done boss! Ab thoda rest lijiye.',
+    'Excellent, aaj ka study target complete.',
+    'Shabash boss, progress achhi hai.',
+    'Nice work! Time for a short break.',
+    'Padhai complete, ab recap karna chahenge?',
+    'Boss ne aaj ka mission complete kar liya.',
+    'Great job, ab apna khayal rakhiye.',
+    'Aaj ki mehnat useful rahi, boss.',
+    'Target achieved. Well done!',
+    'Chaliye boss, kal ka plan baad mein bana lenge.'
+  ]},
+  {id:'motivate',minDelay:2000,maxDelay:4000,pattern:/\b(motivate me|motivation|himmat do)\b/i,replies:[
+    'Ek chhota task shuru kariye boss.',
+    'Progress ke liye perfect mood ka wait mat kariye.',
+    "You've got this. Start with one step.",
+    'Boss, aaj ka target manageable rakhiye.',
+    'Thoda-thoda kaam bhi progress hai.',
+    'Abhi sirf next five minutes par focus kariye.',
+    'Setbacks se learning milti hai, boss.',
+    'Aapki mehnat matter karti hai.',
+    'Ek task complete kariye, phir next decide karenge.',
+    'Motivation low hai toh simple plan se shuru karte hain.'
+  ]},
+  {id:'too_much',minDelay:1000,maxDelay:3000,pattern:/\b(you're too much|you are too much|zyada ho gaya|too much)\b/i,replies:[
+    'Theek hai boss, intensity thodi kam karti hoon.',
+    'Noted, easy mode activated.',
+    'Aaj commentary zyada ho gayi kya?',
+    'Okay boss, short replies from now.',
+    'Thoda overenthusiastic mode tha.',
+    'Samajh gayi, ab simple rakhti hoon.',
+    "Fair enough, boss. I'll tone it down.",
+    'Intensity level adjusted.',
+    'Aap boliye, main concise rahungi.',
+    'Theek hai boss, extra commentary off.'
+  ]},
+  {id:'where_are_you',minDelay:2000,maxDelay:4000,pattern:/\b(where are you|kahan ho|present ho)\b/i,replies:[
+    'Yahin hoon boss, boliye.',
+    'Right here! Kya hua?',
+    'Online hoon boss, kya update hai?',
+    'Aapne bulaya aur jawab aa gaya.',
+    'Present boss, duty mode on.',
+    "Still here, what's the plan?",
+    'Kahin nahi gayi boss.',
+    'Ji boss, main available hoon.',
+    'Checking in! Aap batayiye.',
+    'Yahin hoon, aapka message mil gaya.'
+  ]},
+  {id:'wait_minute',minDelay:1000,maxDelay:3000,pattern:/\b(wait a minute|ek minute|rukiye)\b/i,replies:[
+    'Theek hai boss, ek minute rukti hoon.',
+    'Sure, take your time.',
+    'Okay boss, wait mode on.',
+    'Reminder chahiye toh ek minute baad laga doon?',
+    'Fine boss, no rush.',
+    'Theek hai, aap pehle woh kar lijiye.',
+    'One minute it is, boss.',
+    'Okay ji, thoda ruk jaati hoon.',
+    'Timer set kar doon? Ek minute kaafi hai?',
+    'Chaliye boss, ek minute ka pause.'
+  ]},
+  {id:'five_minutes',minDelay:1000,maxDelay:3000,pattern:/\b(5 min|five minutes|5 minute do|give me 5 minutes)\b/i,replies:[
+    'Theek hai boss, 5 minute baad reminder dungi.',
+    'Okay boss, five-minute timer on.',
+    'Aap araam se kar lijiye, boss.',
+    'Five minutes granted! Phir update dijiyega.',
+    'Theek hai, 5 minute ka pause lete hain.',
+    'Boss, jaldi ho jaaye toh pehle bhi bula lijiyega.',
+    'Timer started, see you in five.',
+    'Chaliye boss, break ka time note kar liya.',
+    'Five minutes later, I\'ll check in.',
+    'Theek hai boss, apna kaam complete kariye.'
+  ]},
+  {id:'leaving',minDelay:2000,maxDelay:4000,pattern:/\b(i'?m leaving|ja raha hoon|ja rahi hoon|bye)\b/i,replies:[
+    'Theek hai boss, apna khayal rakhiyega.',
+    'Bye boss, have a good day.',
+    'Chaliye, safe travels!',
+    'Okay boss, phir milenge.',
+    'Jaaiye boss, take care.',
+    'Have a nice time, boss.',
+    'Theek hai, aapka kaam achha ho.',
+    'Goodbye boss, rest bhi kar lijiyega.',
+    'Alright, catch you later.',
+    'Phir baat hogi boss, take care!'
+  ]},
+  {id:'im_back',minDelay:2000,maxDelay:5000,pattern:/\b(i'?m back|wapas aa gaya|wapas aa gayi|aa gaya|aa gayi)\b/i,replies:[
+    'Welcome back boss! Kya update hai?',
+    'Aa gaye boss? Ready to continue?',
+    "Back already! Chaliye shuru karein.",
+    'Welcome back, boss. Break kaisa tha?',
+    'Theek hai boss, ab next task dekhte hain.',
+    'Good to have you back!',
+    'Boss ki entry ho gayi, focus mode on.',
+    'Aap aa gaye, ab schedule dekh lein?',
+    'Welcome back ji, sab complete hua?',
+    "Boss is back! What's next?"
+  ]},
+  {id:'dont_want_study',minDelay:3000,maxDelay:6000,pattern:/\b(padhne ka mann nahi|don'?t want to study)\b/i,replies:[
+    'Theek hai boss, thoda break chahiye kya?',
+    'Just five minutes of one easy topic?',
+    'Aaj mood low hai toh target chhota rakhiye.',
+    'Boss, pehle easiest chapter choose kariye.',
+    'Padhai ka pressure lag raha hai kya?',
+    'Ek question se start karte hain.',
+    'No need to finish everything at once.',
+    'Boss, water break ke baad try kariye.',
+    'Chaliye, ek small goal set karte hain.',
+    'Aap batayiye, thakan hai ya topic difficult hai?'
+  ]},
+  {id:'tired',minDelay:3000,maxDelay:5000,pattern:/\b(tired|thak gaya|thak gayi)\b/i,replies:[
+    'Boss, thoda rest le lijiye.',
+    "Take a break, you've earned it.",
+    'Thakan ho rahi hai toh paani pi lijiye.',
+    'Aaj ka workload thoda halka kar dein?',
+    'Boss, 10 minute ka break chahiye?',
+    'Aap pehle rest kariye, kaam baad mein.',
+    "Tired? Let's pause for a bit.",
+    'Thoda aaram bhi schedule ka part hai.',
+    'Boss, energy wapas aaye tab continue kariye.',
+    'Rest mode recommended, boss.'
+  ]},
+  {id:'finished_everything',minDelay:2000,maxDelay:5000,pattern:/\b(all done|sab complete|finished everything)\b/i,replies:[
+    'Shabash boss! Saare tasks complete!',
+    'Excellent work, boss.',
+    'Wah, aaj ki list clear ho gayi!',
+    'Mission complete! Ab aaram kariye.',
+    'Boss, aaj toh kaafi achha kaam hua.',
+    "All done? That's great progress.",
+    'Aapki mehnat ka result mil gaya.',
+    'Task list cleared, boss!',
+    'Great job! Ab kuch pending toh nahi?',
+    'Chaliye boss, aaj ka din productive raha.'
+  ]},
+  {id:'confused',minDelay:2000,maxDelay:4000,pattern:/\b(confused|samajh nahi aa raha|confusion)\b/i,replies:[
+    'Koi baat nahi boss, kahan confusion hai?',
+    "Let's break it into smaller steps.",
+    'Aap confusing part bata dijiye.',
+    'Boss, ek example se samjhein?',
+    'Chaliye basics se shuru karte hain.',
+    'Confusion normal hai, aap detail batayiye.',
+    'Which part should we clarify first?',
+    'Ek ek point dekhte hain boss.',
+    'Aap apna attempt dikhaiye, phir samjhenge.',
+    "Let's sort it out, boss. What's unclear?"
+  ]},
+  {id:'failed',minDelay:3000,maxDelay:6000,pattern:/\b(failed|fail ho gaya|failure)\b/i,replies:[
+    'Koi baat nahi boss, ab next attempt dekhte hain.',
+    "One result doesn't define you.",
+    'Aapne mehnat ki hai, uski value hai.',
+    'Boss, pehle dekhein kya difficult tha?',
+    'Take a moment. We can plan the next step.',
+    'Ek setback se sab khatam nahi hota.',
+    'Aap ready hon toh mistakes review kariye.',
+    'Boss, next time ke liye approach adjust karenge.',
+    'Thoda rest lijiye, phir calmly sochiye.',
+    'We can learn from this, boss.'
+  ]},
+  {id:'good_marks',minDelay:2000,maxDelay:5000,pattern:/\b(good marks|achhe marks|scored well)\b/i,replies:[
+    'Wah boss! Congratulations!',
+    'Great job, aapki mehnat rang laayi.',
+    'Shabash! Kitne marks aaye?',
+    'That\'s excellent news, boss!',
+    'Boss, aaj celebration toh banta hai.',
+    'Bahut badhiya! Aap khush hain?',
+    'Nice work, keep learning at your pace.',
+    'Boss ne exam mein achha perform kiya!',
+    'Aapki preparation ka result mil gaya.',
+    'Well done boss, great effort!'
+  ]},
+  {id:'remind_later',minDelay:1000,maxDelay:3000,pattern:/\b(remind me later|baad mein yaad dilana)\b/i,replies:[
+    'Zaroor boss, kitni der baad?',
+    'Sure, what time should I remind you?',
+    'Theek hai boss, time bata dijiye.',
+    'Reminder kis waqt chahiye?',
+    'Aaj ya kal, boss?',
+    'How many minutes from now?',
+    'Ji boss, exact time mil jaaye toh set kar doon.',
+    'Aap time decide kariye, main note karungi.',
+    'Reminder ke liye kitna gap rakhein?',
+    'Sure boss, tell me when to check in.'
+  ]},
+  {id:'cancel_timer',minDelay:1000,maxDelay:2000,pattern:/\b(cancel timer|stop timer|reminder band)\b/i,replies:[
+    'Theek hai boss, timer cancel kar diya.',
+    'Timer cancelled, boss.',
+    'Done, ab reminder nahi aayega.',
+    'Ji boss, countdown band.',
+    'Okay, pending reminder hata diya.',
+    'Theek hai, timer ab off hai.',
+    'Cancelled as requested, boss.',
+    'Boss, woh timer ab active nahi hai.',
+    'Samajh gayi, reminder skip kar diya.',
+    'All clear, boss. Timer off.'
+  ]},
+  {id:'im_busy',minDelay:1000,maxDelay:3000,pattern:/\b(i'?m busy|busy hoon|kaam kar raha hoon|kaam kar rahi hoon)\b/i,replies:[
+    'Theek hai boss, aap apna kaam kariye.',
+    "Sure, message me when you're free.",
+    'Samajh gayi, abhi disturb nahi karungi.',
+    'Busy mode noted, boss.',
+    'Aap pehle apni priorities complete kariye.',
+    'No rush, reply whenever convenient.',
+    'Theek hai, main pause kar deti hoon.',
+    'Boss, free honge tab baat kar lenge.',
+    'Aapko time chahiye, understood.',
+    'Okay boss, no extra notifications.'
+  ]},
+  {id:'why_reminding',minDelay:2000,maxDelay:5000,pattern:/\b(why remind|baar baar kyun|stop reminding)\b/i,replies:[
+    'Aapne reminder set kiya tha boss.',
+    'Schedule ke hisaab se yaad dila rahi hoon.',
+    'Just following your reminder settings.',
+    'Boss, reminders kam kar doon?',
+    'Aapke request par check-in kar rahi hoon.',
+    'Thoda timing adjust karna chahenge?',
+    'Reminder duty chal rahi hai boss.',
+    'I can pause reminders if you prefer.',
+    'Boss, frequency zyada lag rahi hai kya?',
+    'Aap control kariye, main reminders adjust karungi.'
+  ]},
+  {id:'smart',minDelay:2000,maxDelay:4000,pattern:/\b(smart ho|are you smart|intelligent)\b/i,replies:[
+    'Kabhi kabhi, boss! Sawaal poochhiye.',
+    'Smart enough to help, boss.',
+    'Main kaafi cheezein explain kar sakti hoon.',
+    'Test lena hai kya boss?',
+    'Depends on the question!',
+    'Boss, ek puzzle dekar dekhiye.',
+    'Galti bhi ho sakti hai, important answers verify kariye.',
+    "Let's see what you've got, boss.",
+    'Knowledge mode on. Boliye?',
+    'Smart ya nahi, help karke dekhte hain.'
+  ]},
+  {id:'joke',minDelay:2000,maxDelay:5000,pattern:/\b(joke|chutkula|joke sunao)\b/i,replies:[
+    'Maths ki book sad kyun thi? Uske paas bahut problems thi.',
+    'Boss, Wi-Fi ko break chahiye tha. Connection weak tha!',
+    'Why did the pencil retire? It felt pointless.',
+    'Padhai aur sleep ki meeting hui. Sleep ne sabko outvote kar diya!',
+    'Computer ko thand kyun lagi? Windows khuli thi.',
+    'Boss, calendar ki days numbered hain!',
+    'Why was the notebook confident? It had all the answers.',
+    'Ek alarm doosre se bola, roz subah sabko jagana padta hai!',
+    'Maths teacher ka favourite garden? Square root garden.',
+    'Boss, joke quality ko bhi revision chahiye kya?'
+  ]},
+  {id:'annoying',minDelay:1000,maxDelay:3000,pattern:/\b(annoying|irritate|pareshan kar rahi ho)\b/i,replies:[
+    'Theek hai boss, replies short kar deti hoon.',
+    "Understood, I'll give you space.",
+    'Sorry boss, tone adjust karti hoon.',
+    'Samajh gayi, commentary kam.',
+    'Okay, ab sirf zaroori jawab dungi.',
+    'Fair enough boss, quiet mode on.',
+    'Aap batayenge toh frequency kam kar dungi.',
+    "Got it. I'll keep it simple.",
+    'Theek hai boss, ab short and clear.',
+    'Extra commentary off, boss.'
+  ]},
+  {id:'stressed',minDelay:3000,maxDelay:6000,pattern:/\b(stressed|stress|tension ho rahi)\b/i,replies:[
+    'Boss, thoda pause le lijiye. Kya stress de raha hai?',
+    "Let's take one thing at a time.",
+    'Aap paani pi lijiye aur thoda aaram kariye.',
+    'Sab kuch ek saath handle karna zaroori nahi.',
+    'Boss, sabse urgent kaam kaunsa hai?',
+    'Slow down a little. What\'s weighing on you?',
+    'Aap chahein toh tasks ki list bana lete hain.',
+    'Thoda break lena theek hai boss.',
+    'Agar stress zyada hai toh kisi trusted person se baat kariye.',
+    'Five-minute pause chahiye? Reminder set kar sakti hoon.'
+  ]},
+  {id:'good_luck',minDelay:2000,maxDelay:4000,pattern:/\b(good luck to me|wish me luck|all the best bolo)\b/i,replies:[
+    'All the best boss! Aap kar lenge.',
+    'Best of luck, preparation par bharosa rakhiye.',
+    'Shubhkamnayein boss!',
+    'Aaj ka challenge achhe se handle kariye.',
+    'Good luck! Calm rehkar start kariye.',
+    'Boss, aapne taiyari ki hai. Best wishes!',
+    "You've prepared for this. All the best!",
+    'Aapka confidence bana rahe, boss.',
+    'Best of luck boss, ek step at a time.',
+    'Chaliye boss, ab apna best dijiye!'
+  ]}
+];
 function pickReply(pool){return pool[Math.floor(Math.random()*pool.length)]}
+function pickReplyAvoidRecent(key,pool){
+  app.recentReplies=app.recentReplies||{};
+  const recent=app.recentReplies[key]||[];
+  let idxs=pool.map((_,i)=>i).filter(i=>!recent.includes(i));
+  if(!idxs.length)idxs=pool.map((_,i)=>i);
+  const idx=idxs[Math.floor(Math.random()*idxs.length)];
+  app.recentReplies[key]=[idx,...recent].slice(0,3);
+  return pool[idx];
+}
+function setBotTimer(name,ms,firePool){
+  clearBotTimer(name);
+  app.botTimers=app.botTimers||{};
+  const id=setTimeout(()=>{botSendSystemMessage(pickReplyAvoidRecent('timer_'+name,firePool));delete app.botTimers[name]},ms);
+  app.botTimers[name]={id};
+}
+function clearBotTimer(name){if(app.botTimers?.[name]){clearTimeout(app.botTimers[name].id);delete app.botTimers[name]}}
+function clearAllBotTimers(){Object.keys(app.botTimers||{}).forEach(clearBotTimer)}
+function matchIntensityTrigger(text){
+  for(const t of INTENSITY_TRIGGERS){
+    if(t.pattern.test(text)){
+      const delay=t.minDelay+Math.random()*(t.maxDelay-t.minDelay);
+      setTimeout(()=>runIntensityTrigger(t,text),delay);
+      return true;
+    }
+  }
+  return false;
+}
+function runIntensityTrigger(t,text){
+  const wantsBreak=/\b(5 minute|five minute|break)\b/i.test(text);
+  if(t.id==='relax'){
+    if(wantsBreak){botSendSystemMessage(pickReplyAvoidRecent('relax_break',INTENSITY_BREAK_REQUEST_REPLIES));setBotTimer('relax',5*60000,INTENSITY_BREAK_FOLLOWUP_REPLIES)}
+    else botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));
+    return;
+  }
+  if(t.id==='wait_minute'){botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));setBotTimer('wait',60000,INTENSITY_WAIT_FOLLOWUP_REPLIES);return}
+  if(t.id==='five_minutes'){botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));setBotTimer('five',5*60000,INTENSITY_FIVE_FOLLOWUP_REPLIES);return}
+  if(t.id==='leaving'){botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));clearAllBotTimers();return}
+  if(t.id==='im_back'){botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));clearAllBotTimers();return}
+  if(t.id==='remind_later'){
+    const mins=parseInt((text.match(/(\d+)\s*(minute|min)/i)||[])[1],10);
+    if(mins>0&&mins<=180){botSendSystemMessage(`Theek hai boss, ${mins} minute baad reminder dungi.`);setBotTimer('reminder',mins*60000,INTENSITY_REMINDER_FOLLOWUP_REPLIES)}
+    else botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));
+    return;
+  }
+  if(t.id==='cancel_timer'){
+    const hadTimer=Object.keys(app.botTimers||{}).length>0;
+    clearAllBotTimers();
+    botSendSystemMessage(hadTimer?pickReplyAvoidRecent(t.id,t.replies):'Koi active timer nahi hai boss.');
+    return;
+  }
+  if(t.id==='why_reminding'){
+    botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));
+    if(/\b(stop|band karo|mat bhejo)\b/i.test(text))clearAllBotTimers();
+    return;
+  }
+  if(t.id==='stressed'){
+    botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));
+    if(wantsBreak)setBotTimer('stress_checkin',5*60000,INTENSITY_STRESS_CHECKIN_REPLIES);
+    return;
+  }
+  botSendSystemMessage(pickReplyAvoidRecent(t.id,t.replies));
+}
 function botSendSystemMessage(text){
   const m={id:crypto.randomUUID(),room_id:app.roomId,sender_id:'intensity-bot',sender_name:INTENSITY_NAME,message:text,created_at:new Date().toISOString()};
+  app.lastBotMessageAt=Date.now();
   if(app.demo){if(app.isHost)broadcastPeer({type:'chat',data:m})}else{app.channel?.send({type:'broadcast',event:'chat',payload:m})}
   renderMessage(m);
 }
@@ -524,21 +1109,35 @@ function handleBotWatch(m){
     if(app.botHasReplied&&app.botLastWaitingUser&&app.name===app.roomHostName){
       botSendSystemMessage(pickReply(INTENSITY_HANDOVER_REPLIES).replace('{name}',app.botLastWaitingUser));
     }
-    app.botHasReplied=false;app.botLastWaitingUser=null;
+    app.botHasReplied=false;app.botLastWaitingUser=null;app.participantMsgTimes={}; // boss replied — reset the "too many messages while waiting" window too
     if(app.name===app.roomHostName){ // only the host's own session drives these replies, so the bot doesn't post twice
       const text=m.message||'';
-      if(/\bintensity\b/i.test(text)&&/\b(ruko|wait)\b/i.test(text)){
+      const mentionsBot=/\bintensity\b/i.test(text);
+      const addressesBot=mentionsBot||(app.lastBotMessageAt&&Date.now()-app.lastBotMessageAt<30000); // or a quick natural reply right after the bot just spoke
+      let handled=false;
+      if(mentionsBot&&/\b(ruko|wait)\b/i.test(text)){
         botSendSystemMessage('Okay boss, agar koi important baat hai toh main wait kar leti hoon.');
         app.pauseUntil=Date.now()+30000;
-      }else if(/\bintensity\b/i.test(text)){
-        botSendSystemMessage(pickReply(INTENSITY_ACK_REPLIES));
+        handled=true;
       }
+      if(!handled&&addressesBot)handled=matchIntensityTrigger(text);
+      if(!handled&&mentionsBot)botSendSystemMessage(pickReply(INTENSITY_ACK_REPLIES));
       checkHostDistraction();
     }
     return; // host replied — stand down
   }
   app.botLastWaitingUser=m.sender_name;
-  if(app.name===app.roomHostName)scheduleBotReply(); // only the host's own session drives sending, so the bot doesn't post twice
+  app.participantMsgTimes=app.participantMsgTimes||{};
+  const now=Date.now();
+  const times=(app.participantMsgTimes[m.sender_id]||[]).filter(t=>now-t<90000);
+  times.push(now);app.participantMsgTimes[m.sender_id]=times;
+  if(app.name===app.roomHostName){
+    if(times.length>=6&&(!app.lastSpamNag||now-app.lastSpamNag>90000)){
+      app.lastSpamNag=now;
+      setTimeout(()=>botSendSystemMessage(pickReplyAvoidRecent('too_many_messages',INTENSITY_TOO_MANY_MESSAGES_REPLIES)),3000+Math.random()*3000);
+    }
+    scheduleBotReply(); // only the host's own session drives sending, so the bot doesn't post twice
+  }
 }
 function renderMessage(m){if(document.querySelector(`[data-message="${m.id}"]`))return;$('.welcome')?.remove();const d=document.createElement('div');d.className='message';d.dataset.message=m.id;d.innerHTML=`<div class="message-meta"><b>${escapeHtml(m.sender_name)}</b>${new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</div><p>${escapeHtml(m.message)}</p>`;$('#messages').append(d);$('#messages').scrollTop=$('#messages').scrollHeight;handleBotWatch(m)}
 async function loadMessages(){const {data}=await app.sb.from('messages').select('*').eq('room_id',app.roomId).order('created_at').limit(100);data?.forEach(renderMessage)}
